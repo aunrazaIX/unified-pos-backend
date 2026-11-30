@@ -9,6 +9,9 @@ namespace UnifiedPOS.Infrastructure
 {
     public class UnitOfWork(POSContext context) : IUnitOfWork
     {
+        private IAlphaRepository? _alphaRepository;
+        public IAlphaRepository AlphaRepository => _alphaRepository ??= new AlphaRepository(context);
+
         private IOrganizationRepository? _organizationRepository;
         public IOrganizationRepository OrganizationRepository => _organizationRepository ??= new OrganizationRepository(context);
 

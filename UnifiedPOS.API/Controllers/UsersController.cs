@@ -6,7 +6,7 @@ using static UnifiedPOS.Application.DTOs.AuthDTO;
 
 namespace UnifiedPOS.API.Controllers;
 
-[ApiController, Authorize(Roles = Roles.Administrators), Route("api/v1/users")]
+[ApiController, Authorize, Route("api/v1/users")]
 public sealed class UsersController(IUserService service) : ControllerBase
 {
     [HttpPut("{id:guid}/registers")] public Task<ResponseMessage> SetRegisters(Guid id, RegistersRequest model, [FromHeader(Name = "Idempotency-Key")] string key, CancellationToken ct) => service.SetRegistersAsync(id, model, key, ct);

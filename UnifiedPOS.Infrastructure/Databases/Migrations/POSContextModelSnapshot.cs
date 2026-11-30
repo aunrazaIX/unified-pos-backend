@@ -25,7 +25,6 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
             modelBuilder.Entity("UnifiedPOS.Domain.Entities.AuditEvent", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<string>("Action")
@@ -71,7 +70,6 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
             modelBuilder.Entity("UnifiedPOS.Domain.Entities.Cart", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<Guid?>("AgeVerifiedBy")
@@ -124,7 +122,6 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
             modelBuilder.Entity("UnifiedPOS.Domain.Entities.CartLine", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<Guid>("CartId")
@@ -162,7 +159,6 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
             modelBuilder.Entity("UnifiedPOS.Domain.Entities.Category", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<DateTime>("CreatedOn")
@@ -193,10 +189,140 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
                     b.ToTable("Category");
                 });
 
+            modelBuilder.Entity("UnifiedPOS.Domain.Entities.CheckoutDraft", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("CashierId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("CashierName")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<DateTime?>("CompletedOn")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("CreatedOn")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("nvarchar(3)");
+
+                    b.Property<DateTime?>("DeletedOn")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("ModifiedOn")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<long>("PlannedCardCents")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("PlannedCashCents")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("RegisterId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("RegisterName")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<long>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("StoreId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<long>("TotalCents")
+                        .HasColumnType("bigint");
+
+                    b.Property<byte[]>("Version")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CashierId", "OrganizationId");
+
+                    b.HasIndex("RegisterId", "StoreId");
+
+                    b.HasIndex("StoreId", "OrganizationId");
+
+                    b.HasIndex("OrganizationId", "StoreId", "CashierId", "CompletedOn");
+
+                    b.ToTable("CheckoutDraft", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_CheckoutDraft_Amounts", "[TotalCents] >= 0 AND [TotalCents] <= 10000000000 AND [PlannedCashCents] >= 0 AND [PlannedCardCents] >= 0 AND [PlannedCashCents] + [PlannedCardCents] = [TotalCents] AND [Revision] > 0");
+                        });
+                });
+
+            modelBuilder.Entity("UnifiedPOS.Domain.Entities.CheckoutDraftLine", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("CheckoutDraftId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedOn")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("ModifiedOn")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Quantity")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Sku")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<long>("UnitPriceCents")
+                        .HasColumnType("bigint");
+
+                    b.Property<byte[]>("Version")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProductId");
+
+                    b.HasIndex("CheckoutDraftId", "ProductId")
+                        .IsUnique();
+
+                    b.ToTable("CheckoutDraftLine", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_CheckoutDraftLine_Values", "[Quantity] BETWEEN 1 AND 999 AND [UnitPriceCents] BETWEEN 0 AND 10000000000");
+                        });
+                });
+
             modelBuilder.Entity("UnifiedPOS.Domain.Entities.Customer", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<DateTime>("CreatedOn")
@@ -233,7 +359,6 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
             modelBuilder.Entity("UnifiedPOS.Domain.Entities.DayClose", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<DateOnly>("BusinessDate")
@@ -276,10 +401,19 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
             modelBuilder.Entity("UnifiedPOS.Domain.Entities.Location", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<string>("Address")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("City")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("Country")
                         .IsRequired()
                         .HasMaxLength(1000)
                         .HasColumnType("nvarchar(1000)");
@@ -306,7 +440,22 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
                     b.Property<Guid>("OrganizationId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("PostalCode")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
                     b.Property<string>("ReceiptHeader")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("ReceiptSettingsNotes")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("Region")
                         .IsRequired()
                         .HasMaxLength(1000)
                         .HasColumnType("nvarchar(1000)");
@@ -314,6 +463,11 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
                     b.Property<decimal>("TaxRate")
                         .HasPrecision(19, 4)
                         .HasColumnType("decimal(19,4)");
+
+                    b.Property<string>("TaxSettingsNotes")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
 
                     b.Property<string>("TimeZoneId")
                         .IsRequired()
@@ -337,7 +491,6 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
             modelBuilder.Entity("UnifiedPOS.Domain.Entities.Operation", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<Guid>("ActorId")
@@ -384,7 +537,6 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
             modelBuilder.Entity("UnifiedPOS.Domain.Entities.Organization", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<DateTime>("CreatedOn")
@@ -417,7 +569,6 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
             modelBuilder.Entity("UnifiedPOS.Domain.Entities.OutboxMessage", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<Guid>("AggregateId")
@@ -462,7 +613,6 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
             modelBuilder.Entity("UnifiedPOS.Domain.Entities.Payment", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<decimal>("Amount")
@@ -505,7 +655,6 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
             modelBuilder.Entity("UnifiedPOS.Domain.Entities.Product", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<string>("Barcode")
@@ -517,6 +666,11 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
 
                     b.Property<DateTime>("CreatedOn")
                         .HasColumnType("datetime2");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
 
                     b.Property<bool>("IsActive")
                         .HasColumnType("bit");
@@ -537,6 +691,10 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
                         .IsRequired()
                         .HasMaxLength(1000)
                         .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("NormalizedName")
+                        .HasMaxLength(800)
+                        .HasColumnType("nvarchar(800)");
 
                     b.Property<Guid>("OrganizationId")
                         .HasColumnType("uniqueidentifier");
@@ -569,6 +727,9 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
                     b.Property<Guid?>("SubmittedAtLocationId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<DateTime?>("SyncedOn")
+                        .HasColumnType("datetime2");
+
                     b.Property<byte[]>("Version")
                         .IsConcurrencyToken()
                         .IsRequired()
@@ -583,9 +744,15 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
 
                     b.HasIndex("ParentProductId");
 
+                    b.HasIndex("SubmittedAtLocationId");
+
                     b.HasIndex("OrganizationId", "Barcode")
                         .IsUnique()
                         .HasFilter("[Barcode] IS NOT NULL");
+
+                    b.HasIndex("OrganizationId", "NormalizedName")
+                        .IsUnique()
+                        .HasFilter("[NormalizedName] IS NOT NULL");
 
                     b.HasIndex("OrganizationId", "Sku")
                         .IsUnique();
@@ -596,7 +763,6 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
             modelBuilder.Entity("UnifiedPOS.Domain.Entities.Refund", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<decimal>("Amount")
@@ -641,7 +807,6 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
             modelBuilder.Entity("UnifiedPOS.Domain.Entities.RefundLine", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<decimal>("Amount")
@@ -682,7 +847,6 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
             modelBuilder.Entity("UnifiedPOS.Domain.Entities.Register", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<DateTime>("CreatedOn")
@@ -719,7 +883,6 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
             modelBuilder.Entity("UnifiedPOS.Domain.Entities.Sale", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<DateOnly>("BusinessDate")
@@ -814,7 +977,6 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
             modelBuilder.Entity("UnifiedPOS.Domain.Entities.SaleLine", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<Guid>("CategoryId")
@@ -894,7 +1056,6 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
             modelBuilder.Entity("UnifiedPOS.Domain.Entities.Session", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<DateTime>("CreatedOn")
@@ -917,6 +1078,9 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
                     b.Property<bool>("Revoked")
                         .HasColumnType("bit");
 
+                    b.Property<Guid?>("SelectedStoreId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<Guid>("UserId")
                         .HasColumnType("uniqueidentifier");
 
@@ -933,6 +1097,8 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
 
                     b.HasIndex("RegisterId");
 
+                    b.HasIndex("SelectedStoreId");
+
                     b.HasIndex("UserId");
 
                     b.ToTable("Session");
@@ -941,7 +1107,6 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
             modelBuilder.Entity("UnifiedPOS.Domain.Entities.Shift", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<Guid>("CashierId")
@@ -1000,7 +1165,6 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
             modelBuilder.Entity("UnifiedPOS.Domain.Entities.StoreStock", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<DateTime>("CreatedOn")
@@ -1041,11 +1205,15 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
             modelBuilder.Entity("UnifiedPOS.Domain.Entities.User", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<DateTime>("CreatedOn")
                         .HasColumnType("datetime2");
+
+                    b.Property<string>("DisplayName")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
 
                     b.Property<int>("FailedAttempts")
                         .HasColumnType("int");
@@ -1168,6 +1336,69 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("UnifiedPOS.Domain.Entities.CheckoutDraft", b =>
+                {
+                    b.HasOne("UnifiedPOS.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("CashierId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("UnifiedPOS.Domain.Entities.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("UnifiedPOS.Domain.Entities.Register", null)
+                        .WithMany()
+                        .HasForeignKey("RegisterId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("UnifiedPOS.Domain.Entities.Location", null)
+                        .WithMany()
+                        .HasForeignKey("StoreId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("UnifiedPOS.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("CashierId", "OrganizationId")
+                        .HasPrincipalKey("Id", "OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("UnifiedPOS.Domain.Entities.Register", null)
+                        .WithMany()
+                        .HasForeignKey("RegisterId", "StoreId")
+                        .HasPrincipalKey("Id", "LocationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("UnifiedPOS.Domain.Entities.Location", null)
+                        .WithMany()
+                        .HasForeignKey("StoreId", "OrganizationId")
+                        .HasPrincipalKey("Id", "OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("UnifiedPOS.Domain.Entities.CheckoutDraftLine", b =>
+                {
+                    b.HasOne("UnifiedPOS.Domain.Entities.CheckoutDraft", null)
+                        .WithMany("Lines")
+                        .HasForeignKey("CheckoutDraftId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("UnifiedPOS.Domain.Entities.Product", null)
+                        .WithMany()
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("UnifiedPOS.Domain.Entities.Customer", b =>
                 {
                     b.HasOne("UnifiedPOS.Domain.Entities.Organization", null)
@@ -1206,7 +1437,7 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
 
             modelBuilder.Entity("UnifiedPOS.Domain.Entities.Product", b =>
                 {
-                    b.HasOne("UnifiedPOS.Domain.Entities.Category", null)
+                    b.HasOne("UnifiedPOS.Domain.Entities.Category", "Category")
                         .WithMany()
                         .HasForeignKey("CategoryId")
                         .OnDelete(DeleteBehavior.Restrict)
@@ -1227,6 +1458,13 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
                         .WithMany()
                         .HasForeignKey("ParentProductId")
                         .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("UnifiedPOS.Domain.Entities.Location", null)
+                        .WithMany()
+                        .HasForeignKey("SubmittedAtLocationId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Category");
                 });
 
             modelBuilder.Entity("UnifiedPOS.Domain.Entities.Refund", b =>
@@ -1334,6 +1572,11 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
                         .HasForeignKey("RegisterId")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.HasOne("UnifiedPOS.Domain.Entities.Location", null)
+                        .WithMany()
+                        .HasForeignKey("SelectedStoreId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("UnifiedPOS.Domain.Entities.User", null)
                         .WithMany()
                         .HasForeignKey("UserId")
@@ -1411,6 +1654,11 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
                 });
 
             modelBuilder.Entity("UnifiedPOS.Domain.Entities.Cart", b =>
+                {
+                    b.Navigation("Lines");
+                });
+
+            modelBuilder.Entity("UnifiedPOS.Domain.Entities.CheckoutDraft", b =>
                 {
                     b.Navigation("Lines");
                 });

@@ -16,7 +16,14 @@ namespace UnifiedPOS.Application.Services
         {
             await LocationAsync(filter.LocationId, ct);
             if (filter.FromDate == default || filter.ToDate < filter.FromDate || filter.ToDate.DayNumber - filter.FromDate.DayNumber > 366) throw PosException.Invalid("Date range must be valid and at most 366 days.");
-            if (!IsManager) filter.CashierId = ActorId;
+            if (!IsManager)
+            {
+                if (!request.RegisterId.HasValue) throw PosException.Forbidden();
+                await RegisterAsync(request.RegisterId.Value, ct);
+                if (filter.RegisterId.HasValue && filter.RegisterId != request.RegisterId) throw PosException.Forbidden();
+                filter.RegisterId = request.RegisterId;
+                filter.CashierId = ActorId;
+            }
         }
         public async Task<ResponseMessage> DashboardAsync(ReportFilter filter, CancellationToken ct)
         {

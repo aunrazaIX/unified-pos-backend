@@ -1,0 +1,71 @@
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using UnifiedPOS.Application.Common;
+using UnifiedPOS.Application.Interfaces.ServiceInterface;
+using static UnifiedPOS.Application.DTOs.AlphaDTO;
+using static UnifiedPOS.Application.DTOs.OrganizationDTO;
+
+namespace UnifiedPOS.API.Controllers;
+
+[ApiController, Authorize, Route("api/v1/alpha")]
+[ProducesResponseType(typeof(ProblemDetails), 400)]
+[ProducesResponseType(typeof(ProblemDetails), 401)]
+[ProducesResponseType(typeof(ProblemDetails), 403)]
+[ProducesResponseType(typeof(ProblemDetails), 404)]
+[ProducesResponseType(typeof(ProblemDetails), 409)]
+public sealed class AlphaController(IAlphaService service) : ControllerBase
+{
+    [HttpPut("stores/{storeId:guid}/registers/{registerId:guid}/cashiers")] public Task<ResponseMessage> AssignRegisterCashiers(Guid storeId, Guid registerId, RegisterCashiersInput model, [FromHeader(Name = "Idempotency-Key")] string key, CancellationToken ct) => service.AssignRegisterCashiersAsync(storeId, registerId, model, key, ct);
+    [HttpGet("records/{kind}/{id:guid}")] public Task<ResponseMessage> InspectRecord(string kind, Guid id, CancellationToken ct) => service.InspectRecordAsync(kind, id, ct);
+    [ProducesResponseType(typeof(Envelope<DataListResponse<object>>), 200)]
+    [HttpGet("organizations/{organizationId:guid}/inspection/{kind}")] public Task<ResponseMessage> InspectLegacy(Guid organizationId, string kind, [FromQuery] Guid? id, [FromQuery] Pagination page, CancellationToken ct) => service.InspectLegacyAsync(organizationId, kind, id, page, ct);
+    [HttpGet("context")] public Task<ResponseMessage> Context(CancellationToken ct) => service.ContextAsync(ct);
+    [HttpPost("selected-store")] public Task<ResponseMessage> SelectStore(SelectStoreInput model, [FromHeader(Name = "Idempotency-Key")] string key, CancellationToken ct) => service.SelectStoreAsync(model, key, ct);
+    [ProducesResponseType(typeof(Envelope<DataListResponse<OrganizationView>>), 200)]
+    [HttpGet("organizations")] public Task<ResponseMessage> Organizations([FromQuery] Pagination page, CancellationToken ct) => service.OrganizationsAsync(page, ct);
+    [ProducesResponseType(typeof(Envelope<OrganizationView>), 200)]
+    [HttpPost("organizations")] public Task<ResponseMessage> CreateOrganization(OrganizationInput model, [FromHeader(Name = "Idempotency-Key")] string key, CancellationToken ct) => service.SaveOrganizationAsync(null, model, key, ct);
+    [ProducesResponseType(typeof(Envelope<OrganizationView>), 200)]
+    [HttpPut("organizations/{id:guid}")] public Task<ResponseMessage> UpdateOrganization(Guid id, OrganizationInput model, [FromHeader(Name = "Idempotency-Key")] string key, CancellationToken ct) => service.SaveOrganizationAsync(id, model, key, ct);
+    [ProducesResponseType(typeof(Envelope<DataListResponse<StoreView>>), 200)]
+    [HttpGet("organizations/{organizationId:guid}/stores")] public Task<ResponseMessage> Stores(Guid organizationId, [FromQuery] Pagination page, CancellationToken ct) => service.StoresAsync(organizationId, page, ct);
+    [ProducesResponseType(typeof(Envelope<StoreView>), 200)]
+    [HttpPost("organizations/{organizationId:guid}/stores")] public Task<ResponseMessage> CreateStore(Guid organizationId, LocationRequest model, [FromHeader(Name = "Idempotency-Key")] string key, CancellationToken ct) => service.SaveStoreAsync(organizationId, null, model, key, ct);
+    [ProducesResponseType(typeof(Envelope<StoreView>), 200)]
+    [HttpPut("organizations/{organizationId:guid}/stores/{id:guid}")] public Task<ResponseMessage> UpdateStore(Guid organizationId, Guid id, LocationRequest model, [FromHeader(Name = "Idempotency-Key")] string key, CancellationToken ct) => service.SaveStoreAsync(organizationId, id, model, key, ct);
+    [ProducesResponseType(typeof(Envelope<DataListResponse<RegisterView>>), 200)]
+    [HttpGet("organizations/{organizationId:guid}/stores/{storeId:guid}/registers")] public Task<ResponseMessage> Registers(Guid organizationId, Guid storeId, [FromQuery] Pagination page, CancellationToken ct) => service.RegistersAsync(organizationId, storeId, page, ct);
+    [ProducesResponseType(typeof(Envelope<RegisterView>), 200)]
+    [HttpPost("stores/{storeId:guid}/registers")] public Task<ResponseMessage> CreateRegister(Guid storeId, RegisterRequest model, [FromHeader(Name = "Idempotency-Key")] string key, CancellationToken ct) => service.SaveRegisterAsync(storeId, null, model, key, ct);
+    [ProducesResponseType(typeof(Envelope<RegisterView>), 200)]
+    [HttpPut("stores/{storeId:guid}/registers/{id:guid}")] public Task<ResponseMessage> UpdateRegister(Guid storeId, Guid id, RegisterRequest model, [FromHeader(Name = "Idempotency-Key")] string key, CancellationToken ct) => service.SaveRegisterAsync(storeId, id, model, key, ct);
+    [ProducesResponseType(typeof(Envelope<DataListResponse<AccountView>>), 200)]
+    [HttpGet("organizations/{organizationId:guid}/accounts")] public Task<ResponseMessage> Accounts(Guid organizationId, [FromQuery] Guid? storeId, [FromQuery] Pagination page, CancellationToken ct) => service.AccountsAsync(organizationId, storeId, page, ct);
+    [ProducesResponseType(typeof(Envelope<AccountView>), 200)]
+    [HttpPost("organizations/{organizationId:guid}/accounts")] public Task<ResponseMessage> CreateAccount(Guid organizationId, AccountInput model, [FromHeader(Name = "Idempotency-Key")] string key, CancellationToken ct) => service.CreateAccountAsync(organizationId, model, key, ct);
+    [ProducesResponseType(typeof(Envelope<AccountView>), 200)]
+    [HttpPut("accounts/{id:guid}/assignments")] public Task<ResponseMessage> AssignAccount(Guid id, AssignmentInput model, [FromHeader(Name = "Idempotency-Key")] string key, CancellationToken ct) => service.AssignAccountAsync(id, model, key, ct);
+    [HttpDelete("records/{kind}/{id:guid}")] public Task<ResponseMessage> DeleteRecord(string kind, Guid id, [FromHeader(Name = "Idempotency-Key")] string key, CancellationToken ct) => service.DeleteRecordAsync(kind, id, key, ct);
+    [ProducesResponseType(typeof(Envelope<DataListResponse<ProductView>>), 200)]
+    [HttpGet("organizations/{organizationId:guid}/products")] public Task<ResponseMessage> Products(Guid organizationId, [FromQuery] Guid? storeId, [FromQuery] string status, [FromQuery] Pagination page, CancellationToken ct) => service.ProductsAsync(organizationId, storeId, status, page, ct);
+    [ProducesResponseType(typeof(Envelope<ProductView>), 200)]
+    [HttpGet("products/{id:guid}")] public Task<ResponseMessage> Product(Guid id, CancellationToken ct) => service.ProductAsync(id, ct);
+    [ProducesResponseType(typeof(Envelope<ProductView>), 200)]
+    [HttpGet("registers/{registerId:guid}/lookup/{code}")] public Task<ResponseMessage> Lookup(Guid registerId, string code, CancellationToken ct) => service.LookupProductAsync(registerId, code, ct);
+    [ProducesResponseType(typeof(Envelope<ProductView>), 200)]
+    [HttpPost("products")] public Task<ResponseMessage> CreateProduct(ProductInput model, [FromHeader(Name = "Idempotency-Key")] string key, CancellationToken ct) => service.CreateProductAsync(model, key, ct);
+    [HttpDelete("products/{id:guid}")] public Task<ResponseMessage> DeleteProduct(Guid id, [FromHeader(Name = "Idempotency-Key")] string key, CancellationToken ct) => service.DeleteProductAsync(id, key, ct);
+    [ProducesResponseType(typeof(Envelope<DataListResponse<DraftView>>), 200)]
+    [HttpGet("organizations/{organizationId:guid}/drafts")] public Task<ResponseMessage> Drafts(Guid organizationId, [FromQuery] Guid? storeId, [FromQuery] Pagination page, CancellationToken ct) => service.DraftsAsync(organizationId, storeId, false, page, ct);
+    [ProducesResponseType(typeof(Envelope<DataListResponse<DraftView>>), 200)]
+    [HttpGet("organizations/{organizationId:guid}/completed-sales")] public Task<ResponseMessage> CompletedSales(Guid organizationId, [FromQuery] Guid? storeId, [FromQuery] Pagination page, CancellationToken ct) => service.DraftsAsync(organizationId, storeId, true, page, ct);
+    [ProducesResponseType(typeof(Envelope<List<ActivityView>>), 200)]
+    [HttpGet("organizations/{organizationId:guid}/activity")] public Task<ResponseMessage> Activity(Guid organizationId, [FromQuery] Guid? storeId, CancellationToken ct) => service.ActivityAsync(organizationId, storeId, ct);
+    [ProducesResponseType(typeof(Envelope<DraftView>), 200)]
+    [HttpGet("drafts/{id:guid}")] public Task<ResponseMessage> InspectDraft(Guid id, CancellationToken ct) => service.InspectDraftAsync(id, ct);
+    [ProducesResponseType(typeof(Envelope<DraftView>), 200)]
+    [HttpPut("drafts/{id:guid}")] public Task<ResponseMessage> SaveDraft(Guid id, DraftInput model, [FromHeader(Name = "Idempotency-Key")] string key, CancellationToken ct) => service.SaveDraftAsync(id, model, key, ct);
+    [ProducesResponseType(typeof(Envelope<DraftView>), 200)]
+    [HttpPost("drafts/{id:guid}/complete")] public Task<ResponseMessage> CompleteDraft(Guid id, RevisionInput model, [FromHeader(Name = "Idempotency-Key")] string key, CancellationToken ct) => service.CompleteDraftAsync(id, model, key, ct);
+    [HttpDelete("drafts/{id:guid}")] public Task<ResponseMessage> DeleteDraft(Guid id, RevisionInput model, [FromHeader(Name = "Idempotency-Key")] string key, CancellationToken ct) => service.DeleteDraftAsync(id, model, key, ct);
+}

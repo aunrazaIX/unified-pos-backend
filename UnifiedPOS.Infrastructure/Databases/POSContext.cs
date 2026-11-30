@@ -20,6 +20,28 @@ namespace UnifiedPOS.Infrastructure.Databases
                 foreach (var property in type.GetProperties().Where(p => p.PropertyType == typeof(decimal) || p.PropertyType == typeof(decimal?)))
                     entity.Property(property.Name).HasPrecision(19, 4);
             }
+            modelBuilder.Entity<Location>().HasAlternateKey(x => new { x.Id, x.OrganizationId });
+            modelBuilder.Entity<Register>().HasAlternateKey(x => new { x.Id, x.LocationId });
+            modelBuilder.Entity<User>().HasAlternateKey(x => new { x.Id, x.OrganizationId });
+            modelBuilder.Entity<CheckoutDraft>().HasOne<Location>().WithMany().HasForeignKey(x => new { x.StoreId, x.OrganizationId }).HasPrincipalKey(x => new { x.Id, x.OrganizationId });
+            modelBuilder.Entity<CheckoutDraft>().HasOne<Register>().WithMany().HasForeignKey(x => new { x.RegisterId, x.StoreId }).HasPrincipalKey(x => new { x.Id, x.LocationId });
+            modelBuilder.Entity<CheckoutDraft>().HasOne<User>().WithMany().HasForeignKey(x => new { x.CashierId, x.OrganizationId }).HasPrincipalKey(x => new { x.Id, x.OrganizationId });
+            modelBuilder.Entity<CheckoutDraft>().ToTable("CheckoutDraft", table => table.HasCheckConstraint("CK_CheckoutDraft_Amounts", "[TotalCents] >= 0 AND [TotalCents] <= 10000000000 AND [PlannedCashCents] >= 0 AND [PlannedCardCents] >= 0 AND [PlannedCashCents] + [PlannedCardCents] = [TotalCents] AND [Revision] > 0"));
+            modelBuilder.Entity<CheckoutDraftLine>().ToTable("CheckoutDraftLine", table => table.HasCheckConstraint("CK_CheckoutDraftLine_Values", "[Quantity] BETWEEN 1 AND 999 AND [UnitPriceCents] BETWEEN 0 AND 10000000000"));
+            modelBuilder.Entity<Session>().HasOne<Location>().WithMany().HasForeignKey(x => x.SelectedStoreId);
+            modelBuilder.Entity<Product>().HasOne<Location>().WithMany().HasForeignKey(x => x.SubmittedAtLocationId);
+            modelBuilder.Entity<Product>().Property(x => x.NormalizedName).HasMaxLength(800);
+            modelBuilder.Entity<Product>().HasIndex(x => new { x.OrganizationId, x.NormalizedName }).IsUnique().HasFilter("[NormalizedName] IS NOT NULL");
+            modelBuilder.Entity<CheckoutDraft>().HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId);
+            modelBuilder.Entity<CheckoutDraft>().HasOne<Location>().WithMany().HasForeignKey(x => x.StoreId);
+            modelBuilder.Entity<CheckoutDraft>().HasOne<Register>().WithMany().HasForeignKey(x => x.RegisterId);
+            modelBuilder.Entity<CheckoutDraft>().HasOne<User>().WithMany().HasForeignKey(x => x.CashierId);
+            modelBuilder.Entity<CheckoutDraft>().Property(x => x.Revision).IsConcurrencyToken();
+            modelBuilder.Entity<CheckoutDraft>().Property(x => x.Currency).HasMaxLength(3);
+            modelBuilder.Entity<CheckoutDraft>().HasIndex(x => new { x.OrganizationId, x.StoreId, x.CashierId, x.CompletedOn });
+            modelBuilder.Entity<CheckoutDraft>().HasMany(x => x.Lines).WithOne().HasForeignKey(x => x.CheckoutDraftId);
+            modelBuilder.Entity<CheckoutDraftLine>().HasOne<Product>().WithMany().HasForeignKey(x => x.ProductId);
+            modelBuilder.Entity<CheckoutDraftLine>().HasIndex(x => new { x.CheckoutDraftId, x.ProductId }).IsUnique();
             modelBuilder.Entity<Category>().Property(x => x.Name).HasMaxLength(100);
             modelBuilder.Entity<Customer>().Property(x => x.Phone).HasMaxLength(20);
             modelBuilder.Entity<Location>().Property(x => x.Name).HasMaxLength(100);
@@ -47,7 +69,7 @@ namespace UnifiedPOS.Infrastructure.Databases
             modelBuilder.Entity<Category>().HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId);
             modelBuilder.Entity<Category>().HasIndex(x => new { x.OrganizationId, x.Name }).IsUnique();
             modelBuilder.Entity<Product>().HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId);
-            modelBuilder.Entity<Product>().HasOne<Category>().WithMany().HasForeignKey(x => x.CategoryId);
+            modelBuilder.Entity<Product>().HasOne(x => x.Category).WithMany().HasForeignKey(x => x.CategoryId);
             modelBuilder.Entity<Product>().HasOne<Product>().WithMany().HasForeignKey(x => x.ParentProductId);
             modelBuilder.Entity<Product>().HasOne<Product>().WithMany().HasForeignKey(x => x.MergedIntoId);
             modelBuilder.Entity<Product>().Property(x => x.Barcode).HasMaxLength(100);
@@ -95,6 +117,7 @@ namespace UnifiedPOS.Infrastructure.Databases
             modelBuilder.Entity<DayClose>().HasIndex(x => new { x.LocationId, x.BusinessDate }).IsUnique();
             foreach (var fk in modelBuilder.Model.GetEntityTypes().SelectMany(e => e.GetForeignKeys()))
                 fk.DeleteBehavior = DeleteBehavior.Restrict;
+            modelBuilder.Entity<CheckoutDraft>().HasMany(x => x.Lines).WithOne().HasForeignKey(x => x.CheckoutDraftId).OnDelete(DeleteBehavior.Cascade);
             modelBuilder.Entity<Cart>().HasMany(x => x.Lines).WithOne().HasForeignKey(x => x.CartId).OnDelete(DeleteBehavior.Cascade);
             modelBuilder.Entity<User>().HasMany(x => x.Locations).WithOne().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
             modelBuilder.Entity<User>().HasMany(x => x.Registers).WithOne().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
@@ -102,6 +125,17 @@ namespace UnifiedPOS.Infrastructure.Databases
 
         public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
         {
+            foreach (var entry in ChangeTracker.Entries<CheckoutDraft>().Where(e => e.State is EntityState.Modified or EntityState.Deleted))
+                if (entry.OriginalValues.GetValue<DateTime?>(nameof(CheckoutDraft.CompletedOn)).HasValue)
+                    throw new InvalidOperationException("Completed local sales are immutable.");
+            foreach (var entry in ChangeTracker.Entries<CheckoutDraftLine>().Where(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted))
+            {
+                var parent = ChangeTracker.Entries<CheckoutDraft>().SingleOrDefault(x => x.Entity.Id == entry.Entity.CheckoutDraftId);
+                if (parent == null || parent.OriginalValues.GetValue<DateTime?>(nameof(CheckoutDraft.CompletedOn)).HasValue)
+                    throw new InvalidOperationException("Load the unfinished draft before modifying its lines.");
+            }
+            foreach (var entry in ChangeTracker.Entries<Product>().Where(e => e.State is EntityState.Added or EntityState.Modified))
+                entry.Entity.NormalizedName = UnifiedPOS.Application.Services.AlphaService.NormalizeName(entry.Entity.Name);
             foreach (var entry in ChangeTracker.Entries<Entity>().Where(e => e.State == EntityState.Modified))
             {
                 if (entry.Entity is AuditEvent or OutboxMessage or Operation or Payment or Refund or RefundLine or DayClose)

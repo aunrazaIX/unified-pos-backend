@@ -1,0 +1,20 @@
+namespace UnifiedPOS.Domain.Entities;
+
+// Separate from inventory-backed legacy carts: this records local entered-price estimates.
+public class CheckoutDraft : Entity
+{
+    public Guid OrganizationId { get; set; }
+    public Guid StoreId { get; set; }
+    public Guid RegisterId { get; set; }
+    public Guid CashierId { get; set; }
+    public string Currency { get; set; } = "";
+    public string CashierName { get; set; } = "";
+    public string RegisterName { get; set; } = "";
+    public long TotalCents { get; set; }
+    public long PlannedCashCents { get; set; }
+    public long PlannedCardCents { get; set; }
+    public long Revision { get; set; } = 1;
+    public DateTime? DeletedOn { get; set; }
+    public DateTime? CompletedOn { get; set; }
+    public ICollection<CheckoutDraftLine> Lines { get; set; } = [];
+}

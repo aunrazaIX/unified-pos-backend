@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.OpenApi;
+using Microsoft.OpenApi;
 using System.Text;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -60,21 +62,47 @@ builder.Services.AddRateLimiter(options =>
 });
 builder.Services.AddApplicationLayer();
 builder.Services.AddInfrastructureLayer(builder.Configuration);
-builder.Services.AddOpenApi();
+builder.Services.AddOpenApi(options => options.AddDocumentTransformer((document, context, ct) =>
+{
+    document.Info.Title = "Unified POS API";
+    document.Info.Description = "Alpha retail contracts are under /api/v1/alpha. Local completion records entered-price estimates, never processed gateway payments. See docs/ALPHA_API.md for scopes, schemas and migration requirements.";
+    document.Components ??= new OpenApiComponents();
+    document.Components.SecuritySchemes ??= new Dictionary<string, IOpenApiSecurityScheme>();
+    document.Components.SecuritySchemes["Bearer"] = new OpenApiSecurityScheme { Type = SecuritySchemeType.Http, Scheme = "bearer", BearerFormat = "JWT" };
+    document.Security = [new OpenApiSecurityRequirement { [new OpenApiSecuritySchemeReference("Bearer", document)] = [] }];
+    foreach (var path in document.Paths.Where(x => x.Key is "/api/v1/auth/login" or "/api/v1/auth/pin" or "/api/v1/auth/refresh" or "/health"))
+        foreach (var operation in path.Value.Operations?.Values.AsEnumerable() ?? []) operation.Security = [];
+    return Task.CompletedTask;
+}));
 builder.Services.AddOptions<BootstrapOptions>().Bind(builder.Configuration.GetSection("Bootstrap"))
     .Validate(options => options.IsValid(), "Bootstrap requires organization name, uppercase three-letter currency, owner username, and a password of 12–128 characters.")
     .Validate(options => !options.Enabled || builder.Environment.IsDevelopment() || options.AllowProduction,
         "Bootstrap is restricted to Development unless Bootstrap:AllowProduction is enabled.")
     .ValidateOnStart();
 builder.Services.AddScoped<OwnerProvisioner>();
+builder.Services.AddScoped<CatalogNameNormalizer>();
 
 var app = builder.Build();
+if (args.Contains("--normalize-product-names", StringComparer.Ordinal))
+{
+    await using var maintenanceScope = app.Services.CreateAsyncScope();
+    await maintenanceScope.ServiceProvider.GetRequiredService<CatalogNameNormalizer>().NormalizeAsync();
+    return;
+}
 await using (var scope = app.Services.CreateAsyncScope())
 {
     var options = scope.ServiceProvider.GetRequiredService<Microsoft.Extensions.Options.IOptions<BootstrapOptions>>().Value;
     await scope.ServiceProvider.GetRequiredService<OwnerProvisioner>().ProvisionAsync(options, app.Environment.IsDevelopment());
 }
+app.UseMiddleware<ApiCacheMiddleware>();
 app.UseExceptionHandler();
+app.UseStatusCodePages(async statusContext =>
+{
+    var response = statusContext.HttpContext.Response;
+    var title = response.StatusCode switch { 401 => "Unauthorized", 403 => "Forbidden", 404 => "Not found", 405 => "Method not allowed", 429 => "Too many requests", _ => "Request failed" };
+    await response.WriteAsJsonAsync(new ProblemDetails { Status = response.StatusCode, Title = title,
+        Extensions = { ["traceId"] = statusContext.HttpContext.TraceIdentifier } });
+});
 app.UseMiddleware<CorrelationIdMiddleware>();
 if (!app.Environment.IsDevelopment()) app.UseHttpsRedirection();
 app.UseCors("Frontend");

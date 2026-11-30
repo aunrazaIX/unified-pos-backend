@@ -1,3 +1,5 @@
+> For the current general-retail frontend alpha, use [ALPHA_FRONTEND_HANDOVER.md](ALPHA_FRONTEND_HANDOVER.md) and [ALPHA_API.md](ALPHA_API.md). This older document remains a reference for the separate legacy APIs.
+
 # Unified POS backend handover
 
 Date: 2026-11-24 (Asia/Karachi)

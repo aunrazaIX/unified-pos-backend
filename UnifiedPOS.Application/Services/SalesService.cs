@@ -100,6 +100,7 @@ namespace UnifiedPOS.Application.Services
             await LocationAsync(sale.LocationId, ct);
             if (request.RegisterId.HasValue && request.RegisterId != sale.RegisterId) throw PosException.Forbidden();
             if (!IsManager && sale.CashierId != ActorId) throw PosException.Forbidden();
+            if (request.Role == UserRole.Cashier) await RegisterAsync(sale.RegisterId, ct);
             return sale;
         }
         private void Event<T>(string type, Sale sale, T payload) => uow.OutboxRepository.AddOutboxMessage(new OutboxMessage { OrganizationId = OrgId, AggregateId = type == "Sale.Refunded" ? Guid.NewGuid() : sale.Id, Type = type, Payload = JsonSerializer.Serialize(payload) });

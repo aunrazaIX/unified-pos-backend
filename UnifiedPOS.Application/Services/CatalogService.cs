@@ -14,6 +14,13 @@ namespace UnifiedPOS.Application.Services
             RequireManager();
             var user = await uow.UserRepository.FindUserAsync(x => x.Id == ActorId && x.OrganizationId == OrgId, ct) ?? throw PosException.Forbidden();
             var locations = user.Locations.Select(x => x.LocationId).ToArray();
+            if (request.Role == UnifiedPOS.Domain.Enums.UserRole.Manager)
+            {
+                var session = await uow.UserRepository.FindSessionAsync(x => x.Id == request.SessionId && x.UserId == ActorId && !x.Revoked && x.ExpiresOn > DateTime.UtcNow, ct, false);
+                if (session?.SelectedStoreId is not Guid selected) throw PosException.Forbidden();
+                await LocationAsync(selected, ct);
+                locations = [selected];
+            }
             var all = request.Role is UnifiedPOS.Domain.Enums.UserRole.Owner or UnifiedPOS.Domain.Enums.UserRole.Admin;
             return ResponseMessage.Ok(await uow.CatalogRepository.PageProductsAsync(x => x.OrganizationId == OrgId && x.PendingReview && (all || (x.SubmittedAtLocationId.HasValue && locations.Contains(x.SubmittedAtLocationId.Value))),
                 x => new { x.Id, x.Name, x.Sku, x.Barcode, x.Price, x.CategoryId, x.SubmittedAtLocationId, x.CreatedOn }, page, ct));
@@ -45,14 +52,26 @@ namespace UnifiedPOS.Application.Services
         public async Task<ResponseMessage> LookupAsync(string code, CancellationToken ct)
         {
             code = code.Trim().ToUpperInvariant();
-            var product = await uow.CatalogRepository.FindProductAsync(x => x.OrganizationId == OrgId && (x.Sku == code || x.Barcode == code), ct, false) ?? throw PosException.Missing();
+            var matches = await uow.CatalogRepository.PageProductsAsync(x => x.OrganizationId == OrgId && (x.Sku == code || x.Barcode == code), x => x.Id, new Pagination { PageSize = 2 }, ct);
+            if (matches.TotalCount > 1) throw PosException.Conflict("Barcode and SKU resolve to different products; review the catalog codes.");
+            if (matches.TotalCount == 0) throw PosException.Missing();
+            var product = await uow.CatalogRepository.FindProductAsync(x => x.Id == matches.Items[0], ct, false) ?? throw PosException.Missing();
             if (product.MergedIntoId.HasValue) product = await uow.CatalogRepository.FindProductAsync(x => x.Id == product.MergedIntoId && x.OrganizationId == OrgId, ct, false) ?? throw PosException.Missing();
             return ResponseMessage.Ok(Map(product));
         }
         public Task<ResponseMessage> SaveProductAsync(Guid? id, ProductRequest model, string key, CancellationToken ct) => MutateAsync("Product.Save", key, new { id, model }, async () =>
         {
+            if (request.Role is not (UnifiedPOS.Domain.Enums.UserRole.Manager or UnifiedPOS.Domain.Enums.UserRole.Cashier)) throw PosException.Forbidden();
+            if (model.MinimumAge != 0) throw PosException.Invalid("Only general retail products are supported.");
             if (id.HasValue) RequireManager();
             Guid? submissionLocation = null;
+            if (request.Role == UnifiedPOS.Domain.Enums.UserRole.Manager)
+            {
+                var session = await uow.UserRepository.FindSessionAsync(x => x.Id == request.SessionId && x.UserId == ActorId && !x.Revoked && x.ExpiresOn > DateTime.UtcNow, ct, false);
+                if (session?.SelectedStoreId == null) throw PosException.Forbidden();
+                await LocationAsync(session!.SelectedStoreId!.Value, ct);
+                submissionLocation = session.SelectedStoreId;
+            }
             if (!IsManager)
             {
                 if (!request.RegisterId.HasValue) throw PosException.Forbidden();
@@ -66,11 +85,17 @@ namespace UnifiedPOS.Application.Services
             if (model.ParentProductId.HasValue && (!await uow.CatalogRepository.AnyProductsAsync(x => x.Id == model.ParentProductId && x.OrganizationId == OrgId && x.ParentProductId == null && x.MergedIntoId == null, ct) || model.ParentProductId == id)) throw PosException.Invalid("Invalid variant parent.");
             var sku = model.Sku.Trim().ToUpperInvariant();
             var barcode = string.IsNullOrWhiteSpace(model.Barcode) ? null : model.Barcode.Trim().ToUpperInvariant();
-            if (await uow.CatalogRepository.AnyProductsAsync(x => x.OrganizationId == OrgId && x.Id != id && (x.Sku == sku || (barcode != null && x.Barcode == barcode)), ct)) throw PosException.Conflict("SKU or barcode already exists.");
+            if (await uow.CatalogRepository.AnyProductsAsync(x => x.OrganizationId == OrgId && x.Id != id && (x.Sku == sku || x.Barcode == sku || (barcode != null && (x.Barcode == barcode || x.Sku == barcode))), ct)) throw PosException.Conflict("SKU or barcode already exists.");
             var name = model.Name.Trim();
+            var normalizedName = AlphaService.NormalizeName(name);
+            if (normalizedName.Length == 0) throw PosException.Invalid("Product name is required.");
+            if (await uow.CatalogRepository.AnyProductsAsync(x => x.OrganizationId == OrgId && x.Id != id && x.NormalizedName == normalizedName, ct)) throw PosException.Conflict("A product with the same normalized name already exists.");
             if (!model.ConfirmSimilarName && await uow.CatalogRepository.AnyProductsAsync(x => x.OrganizationId == OrgId && x.Id != id && x.MergedIntoId == null && (x.Name.Contains(name) || name.Contains(x.Name)), ct)) throw PosException.Conflict("Similar product name exists. Select it or explicitly confirm creation.");
             var product = id.HasValue ? await uow.CatalogRepository.FindProductAsync(x => x.Id == id && x.OrganizationId == OrgId, ct) ?? throw PosException.Missing() : new Product { OrganizationId = OrgId };
             if (product.MergedIntoId.HasValue) throw PosException.Conflict("Merged products cannot be edited.");
+            if (id.HasValue && product.SubmittedAtLocationId != submissionLocation) throw PosException.Forbidden();
+            if (!id.HasValue) product.SubmittedAtLocationId = submissionLocation;
+            product.NormalizedName = normalizedName;
             if (!id.HasValue && !IsManager) { product.PendingReview = true; product.SubmittedAtLocationId = submissionLocation; }
             product.Name = name; product.Sku = sku; product.Barcode = barcode; product.Price = model.Price; product.CategoryId = model.CategoryId;
             product.ParentProductId = model.ParentProductId; product.MinimumAge = model.MinimumAge; product.IsTaxable = model.IsTaxable; product.IsActive = model.IsActive;

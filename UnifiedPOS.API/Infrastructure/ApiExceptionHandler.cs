@@ -20,10 +20,12 @@ public sealed class ApiExceptionHandler(ILogger<ApiExceptionHandler> logger, IPr
         if (status >= 500) logger.LogError(exception, "Request failed. TraceId: {TraceId}", context.TraceIdentifier);
         else logger.LogWarning("Request rejected with status {Status}. TraceId: {TraceId}; Reason: {Reason}", status, context.TraceIdentifier, detail);
         context.Response.StatusCode = status;
+        var extensions = new Dictionary<string, object?> { ["traceId"] = context.TraceIdentifier };
+        if (exception is ProductConflictException conflict) extensions["similarProducts"] = conflict.SimilarProducts;
         return await problemDetails.TryWriteAsync(new ProblemDetailsContext
         {
             HttpContext = context, Exception = exception,
-            ProblemDetails = new ProblemDetails { Status = status, Title = title, Detail = detail, Extensions = { ["traceId"] = context.TraceIdentifier } }
+            ProblemDetails = new ProblemDetails { Status = status, Title = title, Detail = detail, Extensions = extensions }
         });
     }
 }

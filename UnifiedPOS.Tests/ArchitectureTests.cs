@@ -21,7 +21,7 @@ namespace UnifiedPOS.Tests
                     (typeof(ServiceBase).IsAssignableFrom(type) || type == typeof(AuthService)))
                 .ToArray();
 
-            Assert.Equal(10, services.Length);
+            Assert.Equal(11, services.Length);
             foreach (var implementation in services)
             {
                 var contract = Assert.Single(implementation.GetInterfaces(), type => type.Name == "I" + implementation.Name);
@@ -39,7 +39,7 @@ namespace UnifiedPOS.Tests
             IUnitOfWork unitOfWork = new UnitOfWork(context);
             var properties = typeof(IUnitOfWork).GetProperties();
 
-            Assert.Equal(11, properties.Length);
+            Assert.Equal(12, properties.Length);
             foreach (var property in properties)
             {
                 Assert.True(property.PropertyType.IsInterface);

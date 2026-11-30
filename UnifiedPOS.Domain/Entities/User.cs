@@ -5,6 +5,7 @@ namespace UnifiedPOS.Domain.Entities
     public class User : Entity
     {
         public Guid OrganizationId { get; set; }
+        public string DisplayName { get; set; } = "";
         public string UserName { get; set; } = "";
         public string NormalizedUserName { get; set; } = "";
         public string PasswordHash { get; set; } = "";

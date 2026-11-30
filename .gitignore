@@ -363,4 +363,4 @@ MigrationBackup/
 FodyWeavers.xsd
 
 # Local development credentials
-UnifiedPOS.API/appsettings.Development.json
+UnifiedPOS.API/appsettings.json

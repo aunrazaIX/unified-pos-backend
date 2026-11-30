@@ -61,6 +61,15 @@ namespace UnifiedPOS.Application.Services
                 var session = await uow.UserRepository.FindSessionAsync(x => x.RefreshTokenHash == hash && !x.Revoked && x.ExpiresOn > DateTime.UtcNow, ct);
                 if (session == null) throw new PosException(401, "Session expired or revoked.");
                 var user = await uow.UserRepository.FindUserAsync(x => x.Id == session.UserId && x.IsActive, ct) ?? throw new PosException(401, "Account unavailable.");
+                if (user.Role == UserRole.Manager && session.SelectedStoreId.HasValue)
+                {
+                    if (!user.Locations.Any(x => x.LocationId == session.SelectedStoreId) || !await uow.AlphaRepository.AnyAsync<Location>(x => x.Id == session.SelectedStoreId && x.IsActive && x.OrganizationId == user.OrganizationId, ct)) throw new PosException(401, "Store access is no longer available.");
+                }
+                if (user.Role == UserRole.Cashier && session.RegisterId.HasValue)
+                {
+                    var register = await uow.OrganizationRepository.FindRegisterAsync(x => x.Id == session.RegisterId && x.IsActive, ct, false);
+                    if (register == null || !user.Registers.Any(x => x.RegisterId == register.Id) || !user.Locations.Any(x => x.LocationId == register.LocationId) || !await uow.AlphaRepository.AnyAsync<Location>(x => x.Id == register.LocationId && x.OrganizationId == user.OrganizationId && x.IsActive, ct)) throw new PosException(401, "Register access is no longer available.");
+                }
                 var refresh = Convert.ToBase64String(RandomNumberGenerator.GetBytes(48));
                 session.RefreshTokenHash = Hash(refresh);
                 return jwt.Create(user, session, refresh);

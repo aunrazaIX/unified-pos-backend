@@ -18,10 +18,24 @@ public sealed class SessionValidationMiddleware(RequestDelegate next)
             if (!valid) { await RejectAsync(context); return; }
             var session = await uow.UserRepository.FindSessionAsync(x => x.Id == sessionId && x.UserId == userId && !x.Revoked && x.ExpiresOn > DateTime.UtcNow, context.RequestAborted, false);
             var user = session == null ? null : await uow.UserRepository.FindUserAsync(x => x.Id == userId && x.OrganizationId == organizationId && x.IsActive, context.RequestAborted, false);
-            if (session == null || user == null
+            if (session == null || user == null || !Enum.IsDefined(user.Role)
                 || session.RegisterId?.ToString() != context.User.FindFirst(JwtClaims.RegisterId)?.Value
                 || user.Role.ToString() != context.User.FindFirst(JwtClaims.Role)?.Value)
             { await RejectAsync(context); return; }
+            if (user.Role == UnifiedPOS.Domain.Enums.UserRole.PlatformAdmin && !context.Request.Path.StartsWithSegments("/api/v1/alpha") && !context.Request.Path.StartsWithSegments("/api/v1/auth"))
+            { context.Response.StatusCode = 403; await context.Response.WriteAsJsonAsync(new ProblemDetails { Status = 403, Title = "Forbidden", Detail = "Use the scoped platform inspection API." }); return; }
+            if (user.Role == UnifiedPOS.Domain.Enums.UserRole.Manager && !session.SelectedStoreId.HasValue)
+            {
+                var path = context.Request.Path.Value ?? "";
+                var directory = HttpMethods.IsGet(context.Request.Method) && (path == "/api/v1/locations" || (path.StartsWith("/api/v1/alpha/organizations/", StringComparison.Ordinal) && path.EndsWith("/stores", StringComparison.Ordinal)));
+                if (!directory && !path.StartsWith("/api/v1/auth/", StringComparison.Ordinal) && path != "/api/v1/alpha/context" && path != "/api/v1/alpha/selected-store")
+                { context.Response.StatusCode = 403; await context.Response.WriteAsJsonAsync(new ProblemDetails { Status = 403, Title = "Forbidden", Detail = "Select an assigned store before operating." }); return; }
+            }
+            if (user.Role == UnifiedPOS.Domain.Enums.UserRole.Manager && session.SelectedStoreId.HasValue)
+            {
+                var store = await uow.OrganizationRepository.FindLocationAsync(x => x.Id == session.SelectedStoreId && x.OrganizationId == organizationId && x.IsActive, context.RequestAborted, false);
+                if (store == null || !user.Locations.Any(x => x.LocationId == store.Id)) { await RejectAsync(context); return; }
+            }
             if (user.Role == UnifiedPOS.Domain.Enums.UserRole.Cashier && session.RegisterId.HasValue)
             {
                 var register = await uow.OrganizationRepository.FindRegisterAsync(x => x.Id == session.RegisterId && x.IsActive, context.RequestAborted, false);

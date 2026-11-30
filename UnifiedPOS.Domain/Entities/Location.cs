@@ -4,6 +4,12 @@ namespace UnifiedPOS.Domain.Entities
     public class Location : Entity
     {
         public Guid OrganizationId { get; set; }
+        public string City { get; set; } = "";
+        public string Region { get; set; } = "";
+        public string PostalCode { get; set; } = "";
+        public string Country { get; set; } = "";
+        public string TaxSettingsNotes { get; set; } = "";
+        public string ReceiptSettingsNotes { get; set; } = "";
         public string Name { get; set; } = "";
         public string Address { get; set; } = "";
         public string TimeZoneId { get; set; } = "UTC";

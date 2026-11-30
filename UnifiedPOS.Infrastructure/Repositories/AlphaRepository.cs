@@ -1,0 +1,40 @@
+using System.Linq.Expressions;
+using Microsoft.EntityFrameworkCore;
+using UnifiedPOS.Application.Common;
+using UnifiedPOS.Application.Interfaces.RepositoryInterface;
+using UnifiedPOS.Domain.Entities;
+using UnifiedPOS.Infrastructure.Databases;
+using static UnifiedPOS.Application.DTOs.AlphaDTO;
+
+namespace UnifiedPOS.Infrastructure.Repositories;
+
+public sealed partial class AlphaRepository(POSContext context) : IAlphaRepository
+{
+    public Task<T?> FindAsync<T>(Expression<Func<T, bool>> filter, CancellationToken ct) where T : Entity => context.Set<T>().SingleOrDefaultAsync(filter, ct);
+    public Task<bool> AnyAsync<T>(Expression<Func<T, bool>> filter, CancellationToken ct) where T : Entity => context.Set<T>().AnyAsync(filter, ct);
+    public Task<DataListResponse<TResult>> PageAsync<T, TResult>(Expression<Func<T, bool>> filter, Expression<Func<T, TResult>> select, Pagination page, CancellationToken ct) where T : Entity => RepositoryQuery.PageAsync(context.Set<T>(), filter, select, page, ct);
+    public void Add<T>(T entity) where T : Entity => context.Add(entity);
+    public void Remove<T>(T entity) where T : Entity => context.Remove(entity);
+    public Task<CheckoutDraft?> FindDraftAsync(Guid id, CancellationToken ct) => context.Set<CheckoutDraft>().Include(x => x.Lines).SingleOrDefaultAsync(x => x.Id == id, ct);
+    public Task<DataListResponse<DraftView>> DraftsAsync(Expression<Func<CheckoutDraft, bool>> filter, Pagination page, CancellationToken ct) => RepositoryQuery.PageAsync(context.Set<CheckoutDraft>(), filter,
+        x => new DraftView(x.Id, x.OrganizationId, x.StoreId, x.RegisterId, x.CashierId, x.CashierName, x.RegisterName, x.Currency, x.CompletedOn == null ? "draft" : "completed", "not-processed", "local-entered-price-estimate", x.Revision, x.TotalCents, x.PlannedCashCents, x.PlannedCardCents, x.CreatedOn, x.ModifiedOn, x.CompletedOn,
+            x.Lines.Select(l => new DraftLineView(l.ProductId, l.Name, l.Sku, l.Quantity, l.UnitPriceCents)).ToArray()), page, ct);
+    public Task<List<ActivityView>> ActivityAsync(Expression<Func<CheckoutDraft, bool>> filter, CancellationToken ct) => context.Set<CheckoutDraft>().AsNoTracking().Where(filter)
+        .GroupBy(x => new { x.Currency, Completed = x.CompletedOn != null })
+        .Select(g => new ActivityView(g.Key.Currency, g.Key.Completed, g.Count(), g.Sum(x => x.Lines.Sum(l => (long)l.Quantity)), g.Sum(x => x.TotalCents))).ToListAsync(ct);
+
+    public Task<List<User>> RegisterCashiersAsync(Guid storeId, Guid registerId, Guid[] ids, CancellationToken ct) => context.Set<User>().Include(x => x.Locations).Include(x => x.Registers).AsSplitQuery()
+        .Where(x => ids.Contains(x.Id) || (x.Locations.Any(l => l.LocationId == storeId) && x.Registers.Any(r => r.RegisterId == registerId))).OrderBy(x => x.Id).Take(1001).ToListAsync(ct);
+    public Task<List<Session>> ActiveSessionsAsync(Guid[] userIds, CancellationToken ct) => context.Set<Session>().Where(x => userIds.Contains(x.UserId) && !x.Revoked).OrderBy(x => x.Id).Take(10001).ToListAsync(ct);
+
+    // Foreign keys are the final race-safe guard; preflight checks provide useful conflict responses.
+    public async Task<bool> HasDependenciesAsync(string kind, Guid id, CancellationToken ct) => kind switch
+    {
+        "organization" => await context.Set<Location>().AnyAsync(x => x.OrganizationId == id, ct) || await context.Set<User>().AnyAsync(x => x.OrganizationId == id, ct) || await context.Set<Category>().AnyAsync(x => x.OrganizationId == id, ct) || await context.Set<Product>().AnyAsync(x => x.OrganizationId == id, ct) || await context.Set<Customer>().AnyAsync(x => x.OrganizationId == id, ct),
+        "store" => await context.Set<Register>().AnyAsync(x => x.LocationId == id, ct) || await context.Set<UserLocation>().AnyAsync(x => x.LocationId == id, ct) || await context.Set<Product>().AnyAsync(x => x.SubmittedAtLocationId == id, ct) || await context.Set<CheckoutDraft>().AnyAsync(x => x.StoreId == id, ct) || await context.Set<StoreStock>().AnyAsync(x => x.LocationId == id, ct) || await context.Set<Sale>().AnyAsync(x => x.LocationId == id, ct) || await context.Set<DayClose>().AnyAsync(x => x.LocationId == id, ct),
+        "register" => await context.Set<UserRegister>().AnyAsync(x => x.RegisterId == id, ct) || await context.Set<Session>().AnyAsync(x => x.RegisterId == id, ct) || await context.Set<Shift>().AnyAsync(x => x.RegisterId == id, ct) || await context.Set<CheckoutDraft>().AnyAsync(x => x.RegisterId == id, ct) || await context.Set<Sale>().AnyAsync(x => x.RegisterId == id, ct),
+        "user" => await context.Set<Shift>().AnyAsync(x => x.CashierId == id, ct) || await context.Set<CheckoutDraft>().AnyAsync(x => x.CashierId == id, ct) || await context.Set<Sale>().AnyAsync(x => x.CashierId == id, ct),
+        "product" => await context.Set<CheckoutDraftLine>().AnyAsync(x => x.ProductId == id, ct) || await context.Set<CartLine>().AnyAsync(x => x.ProductId == id, ct) || await context.Set<SaleLine>().AnyAsync(x => x.ProductId == id, ct) || await context.Set<StoreStock>().AnyAsync(x => x.ProductId == id, ct) || await context.Set<Product>().AnyAsync(x => x.ParentProductId == id || x.MergedIntoId == id, ct),
+        _ => throw new ArgumentOutOfRangeException(nameof(kind))
+    };
+}

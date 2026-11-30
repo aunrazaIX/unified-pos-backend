@@ -1,3 +1,5 @@
+> Current frontend alpha: see [API gap audit and migrations](docs/ALPHA_API_AUDIT.md), [API contract](docs/ALPHA_API.md), [OpenAPI snapshot](docs/openapi.json), [frontend integration handover](docs/ALPHA_FRONTEND_HANDOVER.md), and [validation results](docs/ALPHA_VALIDATION.md). Alpha local completion is an entered-price estimate with unprocessed local allocation. Older checkout/payment/receipt descriptions below describe the separate legacy workflow.
+
 # Unified POS backend
 
 ## Unified password login and cashier registers

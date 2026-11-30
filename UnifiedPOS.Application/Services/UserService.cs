@@ -9,7 +9,7 @@ using static UnifiedPOS.Application.DTOs.AuthDTO;
 
 namespace UnifiedPOS.Application.Services
 {
-    public class UserService(IUnitOfWork uow, IRequestContext request, IPasswordHasher<User> hasher) : ServiceBase(uow, request), IUserService
+    public class UserService(IUnitOfWork uow, IRequestContext request, IPasswordHasher<User> hasher, IAlphaService alpha) : ServiceBase(uow, request), IUserService
     {
         public async Task<ResponseMessage> GetAllUsersAsync(Pagination page, CancellationToken ct)
         {
@@ -17,10 +17,10 @@ namespace UnifiedPOS.Application.Services
             return ResponseMessage.Ok(await uow.UserRepository.PageUsersAsync(x => x.OrganizationId == OrgId && (page.SearchString == null || x.UserName.Contains(page.SearchString)),
                 x => new UserResponse(x.Id, x.UserName, x.Role, x.IsActive, x.Locations.Select(l => l.LocationId).ToArray(), x.Registers.Select(r => r.RegisterId).ToArray()), page, ct));
         }
-        public Task<ResponseMessage> AddUserAsync(UserRequest model, string key, CancellationToken ct) => MutateAsync("User.Create", key, model, async () =>
+        public Task<ResponseMessage> AddUserAsync(UserRequest model, string key, CancellationToken ct) => MutateAsync("User.Create", key, new { model.UserName, model.Role, model.LocationIds, Credential = OperationHash.Credential(model.Password, key, ActorId) }, async () =>
         {
             RequireAdmin();
-            if (model.Role == UserRole.Owner && request.Role != UserRole.Owner) throw PosException.Forbidden();
+            if (model.Role != UserRole.Manager) throw PosException.Forbidden();
             var ids = model.LocationIds.Distinct().ToArray();
             await ValidateLocationsAsync(ids, ct);
             var user = new User { OrganizationId = OrgId, UserName = model.UserName.Trim(), NormalizedUserName = model.UserName.Trim().ToUpperInvariant(), Role = model.Role };
@@ -36,28 +36,18 @@ namespace UnifiedPOS.Application.Services
             var locations = await uow.OrganizationRepository.ListLocationsAsync(x => x.OrganizationId == OrgId && ids.Contains(x.Id), ct);
             if (locations.Count != ids.Length) throw PosException.Invalid("One or more locations are unavailable.");
         }
-        public Task<ResponseMessage> SetRegistersAsync(Guid id, RegistersRequest model, string key, CancellationToken ct) => MutateAsync("User.Registers", key, new { id, model }, async () =>
+        public async Task<ResponseMessage> SetRegistersAsync(Guid id, RegistersRequest model, string key, CancellationToken ct)
         {
-            RequireAdmin();
-            var user = await uow.UserRepository.FindUserAsync(x => x.Id == id && x.OrganizationId == OrgId && x.IsActive, ct) ?? throw PosException.Missing();
-            if (user.Role != UserRole.Cashier) throw PosException.Invalid("Only cashiers receive register assignments.");
-            var ids = model.RegisterIds.Distinct().ToArray();
-            if (ids.Length != model.RegisterIds.Length) throw PosException.Invalid("Duplicate register assignments are invalid.");
-            var locations = user.Locations.Select(x => x.LocationId).ToArray();
-            var activeLocations = await uow.OrganizationRepository.ListLocationsAsync(x => x.OrganizationId == OrgId && x.IsActive && locations.Contains(x.Id), ct);
-            var locationIds = activeLocations.Select(x => x.Id).ToArray();
-            var registers = await uow.OrganizationRepository.ListRegistersAsync(x => ids.Contains(x.Id) && x.IsActive && locationIds.Contains(x.LocationId), ct);
-            if (registers.Count != ids.Length) throw PosException.Invalid("Registers must be active and belong to assigned active organization locations.");
-            foreach (var removed in user.Registers.Where(x => !ids.Contains(x.RegisterId)).ToArray()) user.Registers.Remove(removed);
-            foreach (var registerId in ids.Where(x => !user.Registers.Any(r => r.RegisterId == x))) user.Registers.Add(new UserRegister { UserId = id, RegisterId = registerId });
-            Audit("User.RegistersChanged", id);
-            return new { UserId = id, RegisterIds = ids };
-        }, ct);
+            if (request.Role != UserRole.Manager) throw PosException.Forbidden();
+            var user = await uow.UserRepository.FindUserAsync(x => x.Id == id && x.OrganizationId == OrgId && x.Role == UserRole.Cashier, ct, false) ?? throw PosException.Missing();
+            if (user.Locations.Count != 1) throw PosException.Conflict("Cashier must have one assigned store.");
+            return await alpha.AssignAccountAsync(id, new DTOs.AlphaDTO.AssignmentInput { StoreIds = [user.Locations.Single().LocationId], RegisterIds = model.RegisterIds }, key, ct);
+        }
         public Task<ResponseMessage> SetLocationsAsync(Guid id, LocationsRequest model, string key, CancellationToken ct) => MutateAsync("User.Locations", key, new { id, model }, async () =>
         {
             RequireAdmin();
             var user = await uow.UserRepository.FindUserAsync(x => x.Id == id && x.OrganizationId == OrgId, ct) ?? throw PosException.Missing();
-            if (user.Role == UserRole.Owner && request.Role != UserRole.Owner) throw PosException.Forbidden();
+            if (user.Role != UserRole.Manager) throw PosException.Forbidden();
             var ids = model.LocationIds.Distinct().ToArray();
             await ValidateLocationsAsync(ids, ct);
             var removed = user.Locations.Where(x => !ids.Contains(x.LocationId)).ToArray();
@@ -68,10 +58,11 @@ namespace UnifiedPOS.Application.Services
             Audit("User.LocationsChanged", id);
             return null;
         }, ct);
-        public Task<ResponseMessage> ResetPinAsync(Guid id, ResetPinRequest model, string key, CancellationToken ct) => MutateAsync("User.PinReset", key, new { id, model }, async () =>
+        public Task<ResponseMessage> ResetPinAsync(Guid id, ResetPinRequest model, string key, CancellationToken ct) => MutateAsync("User.PinReset", key, new { id, Credential = OperationHash.Credential(model.Pin, key, ActorId) }, async () =>
         {
             RequireAdmin();
             var user = await uow.UserRepository.FindUserAsync(x => x.Id == id && x.OrganizationId == OrgId, ct) ?? throw PosException.Missing();
+            if (user.Role == UserRole.PlatformAdmin) throw PosException.Forbidden();
             if (request.Role == UserRole.Manager)
             {
                 if (user.Role != UserRole.Cashier || user.Locations.Count == 0) throw PosException.Forbidden();

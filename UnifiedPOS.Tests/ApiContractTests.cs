@@ -30,7 +30,7 @@ public class ApiContractTests
     [Fact]
     public void AllControllersUseApiControllerAndVersionedRoutes()
     {
-        Assert.Equal(10, Controllers.Length);
+        Assert.Equal(11, Controllers.Length);
         foreach (var controller in Controllers)
         {
             Assert.NotNull(controller.GetCustomAttribute<ApiControllerAttribute>());

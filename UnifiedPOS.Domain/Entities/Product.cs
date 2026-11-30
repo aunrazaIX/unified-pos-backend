@@ -5,7 +5,11 @@ namespace UnifiedPOS.Domain.Entities
     public class Product : Entity
     {
         public Guid OrganizationId { get; set; }
+        public string? NormalizedName { get; set; }
+        public string Description { get; set; } = "";
+        public DateTime? SyncedOn { get; set; }
         public Guid CategoryId { get; set; }
+        public Category Category { get; set; } = null!;
         public Guid? ParentProductId { get; set; }
         public string Name { get; set; } = "";
         public string Sku { get; set; } = "";
