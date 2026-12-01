@@ -18,7 +18,7 @@ public sealed partial class AlphaRepository(POSContext context) : IAlphaReposito
     public Task<CheckoutDraft?> FindDraftAsync(Guid id, CancellationToken ct) => context.Set<CheckoutDraft>().Include(x => x.Lines).SingleOrDefaultAsync(x => x.Id == id, ct);
     public Task<DataListResponse<DraftView>> DraftsAsync(Expression<Func<CheckoutDraft, bool>> filter, Pagination page, CancellationToken ct) => RepositoryQuery.PageAsync(context.Set<CheckoutDraft>(), filter,
         x => new DraftView(x.Id, x.OrganizationId, x.StoreId, x.RegisterId, x.CashierId, x.CashierName, x.RegisterName, x.Currency, x.CompletedOn == null ? "draft" : "completed", "not-processed", "local-entered-price-estimate", x.Revision, x.TotalCents, x.PlannedCashCents, x.PlannedCardCents, x.CreatedOn, x.ModifiedOn, x.CompletedOn,
-            x.Lines.Select(l => new DraftLineView(l.ProductId, l.Name, l.Sku, l.Quantity, l.UnitPriceCents)).ToArray()), page, ct);
+            x.Lines.Select(l => new DraftLineView(l.ProductId, l.Name, l.Sku, l.Quantity, l.UnitPriceCents)).ToArray(), x.SubtotalCents, x.TaxAmountCents, x.TaxEnabled, x.TaxRateBasisPoints, x.TaxMode, x.AppliedTaxConfigurationRevision), page, ct);
     public Task<List<ActivityView>> ActivityAsync(Expression<Func<CheckoutDraft, bool>> filter, CancellationToken ct) => context.Set<CheckoutDraft>().AsNoTracking().Where(filter)
         .GroupBy(x => new { x.Currency, Completed = x.CompletedOn != null })
         .Select(g => new ActivityView(g.Key.Currency, g.Key.Completed, g.Count(), g.Sum(x => x.Lines.Sum(l => (long)l.Quantity)), g.Sum(x => x.TotalCents))).ToListAsync(ct);

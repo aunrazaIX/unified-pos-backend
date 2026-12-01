@@ -18,6 +18,9 @@ namespace UnifiedPOS.Application.DTOs
             [StringLength(500)] public string ReceiptHeader { get; set; } = "";
             [StringLength(1000)] public string Hours { get; set; } = "";
             [Range(typeof(decimal), "0", "1")] public decimal TaxRate { get; set; }
+            public bool? TaxEnabled { get; set; }
+            [Range(0, 10000)] public int? TaxRateBasisPoints { get; set; }
+            [EnumDataType(typeof(UnifiedPOS.Domain.Enums.TaxMode))] public UnifiedPOS.Domain.Enums.TaxMode? TaxMode { get; set; }
             public bool IsActive { get; set; }
         }
         public class RegisterRequest { [Required, StringLength(100)] public string Name { get; set; } = ""; public bool IsActive { get; set; } = true; }

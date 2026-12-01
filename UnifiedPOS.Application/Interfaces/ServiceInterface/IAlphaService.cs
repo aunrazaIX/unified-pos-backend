@@ -28,6 +28,7 @@ public interface IAlphaService
     Task<ResponseMessage> DraftsAsync(Guid organizationId, Guid? storeId, bool completed, Pagination page, CancellationToken ct);
     Task<ResponseMessage> ActivityAsync(Guid organizationId, Guid? storeId, CancellationToken ct);
     Task<ResponseMessage> InspectDraftAsync(Guid id, CancellationToken ct);
+    Task<ResponseMessage> QuoteDraftAsync(Guid id, QuoteInput model, string key, CancellationToken ct);
     Task<ResponseMessage> SaveDraftAsync(Guid id, DraftInput model, string key, CancellationToken ct);
     Task<ResponseMessage> CompleteDraftAsync(Guid id, RevisionInput model, string key, CancellationToken ct);
     Task<ResponseMessage> DeleteDraftAsync(Guid id, RevisionInput model, string key, CancellationToken ct);

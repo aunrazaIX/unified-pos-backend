@@ -40,21 +40,21 @@ public sealed partial class AlphaService
 
     public Task<ResponseMessage> SaveDraftAsync(Guid id, DraftInput model, string key, CancellationToken ct) => MutateAsync("Alpha.Draft.Save", key, new { id, model }, async () =>
     {
-        if (id == Guid.Empty) throw PosException.Invalid("Draft id must be a non-empty UUID.");
         var (register, store, actor) = await CashierRegisterAsync(model.RegisterId, ct);
-        var draft = await Repository.FindDraftAsync(id, ct);
-        if (draft != null)
+        var draft = await EditableDraftAsync(id, model, store, ct);
+        var amounts = CalculateQuote(model, store);
+        var products = await QuoteProductsAsync(model, ct);
+        if (model.QuoteId.HasValue)
         {
-            if (draft.DeletedOn.HasValue) throw PosException.Conflict("Draft was deleted and cannot be recreated.");
-            if (draft.OrganizationId != OrgId || draft.CashierId != ActorId || draft.StoreId != store.Id || draft.RegisterId != register.Id) throw PosException.Forbidden();
-            if (draft.CompletedOn.HasValue) throw PosException.Conflict("Completed sales are immutable.");
-            if (draft.Revision != model.ExpectedRevision) throw PosException.Conflict("Draft revision is stale. Reload before saving.");
+            var quote = await Repository.FindAsync<CheckoutQuote>(x => x.Id == model.QuoteId.Value, ct);
+            if (quote == null || quote.CashierId != ActorId || quote.RegisterId != register.Id || quote.DraftId != id ||
+                quote.ExpiresOn <= DateTime.UtcNow || quote.Fingerprint != QuoteFingerprint(id, model, store))
+                throw PosException.Conflict("Quote is stale or does not match this checkout. Request a new quote and review totals before saving.");
         }
-        else if (model.ExpectedRevision != 0) throw PosException.Conflict("Draft no longer exists.");
-        ValidateDraft(model);
+        else if (store.TaxEnabled || store.TaxConfigurationRevision != 0 || draft?.AppliedTaxConfigurationRevision > 0)
+            throw PosException.Conflict("A current server quote is required. Request a quote and review totals before saving.");
+        ValidateAllocation(model, amounts.TotalCents);
         var ids = model.Lines.Select(x => x.ProductId).ToArray();
-        var products = await uow.CatalogRepository.ListProductsAsync(x => x.OrganizationId == OrgId && ids.Contains(x.Id) && x.IsActive && x.MergedIntoId == null && x.MinimumAge == 0, ct);
-        if (products.Count != ids.Length) throw PosException.Invalid("One or more products are unavailable for general retail checkout.");
         if (draft == null)
         {
             draft = new CheckoutDraft { Id = id, OrganizationId = OrgId, StoreId = store.Id, RegisterId = register.Id, CashierId = ActorId, CashierName = actor.DisplayName == "" ? actor.UserName : actor.DisplayName, RegisterName = register.Name };
@@ -62,7 +62,13 @@ public sealed partial class AlphaService
         }
         else draft.Revision++;
         draft.Currency = model.Currency;
-        draft.TotalCents = model.Lines.Sum(x => checked(x.UnitPriceCents * x.Quantity));
+        draft.SubtotalCents = amounts.SubtotalCents;
+        draft.TaxAmountCents = amounts.TaxAmountCents;
+        draft.TotalCents = amounts.TotalCents;
+        draft.TaxEnabled = amounts.TaxEnabled;
+        draft.TaxRateBasisPoints = amounts.TaxRateBasisPoints;
+        draft.TaxMode = amounts.TaxMode;
+        draft.AppliedTaxConfigurationRevision = store.TaxConfigurationRevision;
         draft.PlannedCashCents = model.PlannedCashCents;
         draft.PlannedCardCents = model.PlannedCardCents;
         foreach (var old in draft.Lines.Where(x => !ids.Contains(x.ProductId)).ToArray()) { Repository.Remove(old); draft.Lines.Remove(old); }
@@ -78,14 +84,67 @@ public sealed partial class AlphaService
         return MapDraft(draft);
     }, ct);
 
-    public static void ValidateDraft(DraftInput model)
+    public Task<ResponseMessage> QuoteDraftAsync(Guid id, QuoteInput model, string key, CancellationToken ct) => MutateAsync("Alpha.Draft.Quote", key, new { id, model }, async () =>
     {
-        if (model.Lines == null || model.Lines.Length is < 1 or > 100 || model.Lines.Any(x => x == null || x.Quantity is < 1 or > 999 || x.UnitPriceCents is < 0 or > 10000000000L) || model.Lines.Select(x => x.ProductId).Distinct().Count() != model.Lines.Length)
+        var (register, store, _) = await CashierRegisterAsync(model.RegisterId, ct);
+        await EditableDraftAsync(id, model, store, ct);
+        var amounts = CalculateQuote(model, store);
+        await QuoteProductsAsync(model, ct);
+        var quote = new CheckoutQuote { DraftId = id, CashierId = ActorId, RegisterId = register.Id,
+            Fingerprint = QuoteFingerprint(id, model, store), ExpiresOn = DateTime.UtcNow.AddMinutes(15) };
+        Repository.Add(quote);
+        return new QuoteView(quote.Id, id, register.Id, store.Id, model.Currency, model.ExpectedRevision, quote.ExpiresOn,
+            amounts.SubtotalCents, amounts.TaxAmountCents, amounts.TotalCents, amounts.TaxEnabled, amounts.TaxRateBasisPoints, amounts.TaxMode, store.TaxConfigurationRevision);
+    }, ct);
+
+    private async Task<CheckoutDraft?> EditableDraftAsync(Guid id, QuoteInput model, Location store, CancellationToken ct)
+    {
+        if (id == Guid.Empty) throw PosException.Invalid("Draft id must be a non-empty UUID.");
+        if (model.ExpectedRevision < 0) throw PosException.Invalid("Draft revision must be nonnegative.");
+        var draft = await Repository.FindDraftAsync(id, ct);
+        if (draft == null)
+        {
+            if (model.ExpectedRevision != 0) throw PosException.Conflict("Draft no longer exists.");
+            return null;
+        }
+        if (draft.OrganizationId != OrgId || draft.CashierId != ActorId || draft.StoreId != store.Id || draft.RegisterId != model.RegisterId) throw PosException.Forbidden();
+        if (draft.DeletedOn.HasValue) throw PosException.Conflict("Draft was deleted and cannot be recreated.");
+        if (draft.CompletedOn.HasValue) throw PosException.Conflict("Completed sales are immutable.");
+        if (draft.Revision != model.ExpectedRevision) throw PosException.Conflict("Draft revision is stale. Reload before quoting or saving.");
+        return draft;
+    }
+
+    private async Task<List<Product>> QuoteProductsAsync(QuoteInput model, CancellationToken ct)
+    {
+        var ids = model.Lines.Select(x => x.ProductId).ToArray();
+        var products = await uow.CatalogRepository.ListProductsAsync(x => x.OrganizationId == OrgId && ids.Contains(x.Id) && x.IsActive && x.MergedIntoId == null && x.MinimumAge == 0, ct);
+        if (products.Count != ids.Length) throw PosException.Invalid("One or more products are unavailable for general retail checkout.");
+        return products;
+    }
+
+    private static string QuoteFingerprint(Guid id, QuoteInput model, Location store) => OperationHash.Of(new
+    {
+        DraftId = id, model.RegisterId, model.Currency, model.ExpectedRevision, StoreId = store.Id, store.OrganizationId,
+        store.TaxEnabled, store.TaxRateBasisPoints, store.TaxMode, store.TaxConfigurationRevision,
+        Lines = model.Lines.OrderBy(x => x.ProductId).Select(x => new { x.ProductId, x.Quantity, x.UnitPriceCents }).ToArray()
+    });
+
+    private static TaxAmounts CalculateQuote(QuoteInput model, Location store)
+    {
+        if (model.Lines == null || model.Lines.Length is < 1 or > 100 || model.Lines.Any(x => x == null || x.ProductId == Guid.Empty || x.Quantity is < 1 or > 999 || x.UnitPriceCents is < 0 or > AlphaTaxCalculator.MaximumAmountCents) || model.Lines.Select(x => x.ProductId).Distinct().Count() != model.Lines.Length)
             throw PosException.Invalid("Use 1–100 distinct products with quantities from 1 to 999 and valid minor-unit prices.");
         if (!new[] { "PKR", "USD", "EUR", "GBP", "AED", "CAD", "AUD" }.Contains(model.Currency)) throw PosException.Invalid("Unsupported currency.");
-        var total = model.Lines.Sum(x => checked(x.UnitPriceCents * x.Quantity));
-        if (total > 10000000000L || model.PlannedCashCents < 0 || model.PlannedCardCents < 0 || model.PlannedCashCents > total || model.PlannedCardCents > total || model.PlannedCashCents + model.PlannedCardCents != total)
-            throw PosException.Invalid("Local allocation must equal the server-calculated estimate, at most 10,000,000,000 minor units.");
+        // Input bounds limit the sum to less than 10^15; checked arithmetic remains a second guard.
+        var entered = model.Lines.Aggregate(0L, (sum, line) => checked(sum + checked(line.UnitPriceCents * line.Quantity)));
+        return AlphaTaxCalculator.Calculate(entered, store.TaxEnabled, store.TaxRateBasisPoints, store.TaxMode);
+    }
+
+    public static void ValidateDraft(DraftInput model) => ValidateAllocation(model, CalculateQuote(model, new Location()).TotalCents);
+
+    private static void ValidateAllocation(DraftInput model, long total)
+    {
+        if (model.PlannedCashCents < 0 || model.PlannedCardCents < 0 || model.PlannedCashCents > total || model.PlannedCardCents > total || checked(model.PlannedCashCents + model.PlannedCardCents) != total)
+            throw PosException.Invalid("Local allocation must equal the server-calculated total, at most 10,000,000,000 minor units.");
     }
 
     public Task<ResponseMessage> CompleteDraftAsync(Guid id, RevisionInput model, string key, CancellationToken ct) => MutateAsync("Alpha.Draft.Complete", key, new { id, model }, async () =>
@@ -94,6 +153,10 @@ public sealed partial class AlphaService
         // The draft identity itself is a second idempotency guard, even with a different operation key.
         if (draft.CompletedOn.HasValue) return MapDraft(draft);
         if (draft.Revision != model.ExpectedRevision) throw PosException.Conflict("Draft revision is stale. Reload before completing.");
+        var (_, store, _) = await CashierRegisterAsync(draft.RegisterId, ct);
+        if (store.TaxConfigurationRevision != draft.AppliedTaxConfigurationRevision || store.TaxEnabled != draft.TaxEnabled ||
+            (store.TaxEnabled ? store.TaxRateBasisPoints : 0) != draft.TaxRateBasisPoints || store.TaxMode != draft.TaxMode)
+            throw PosException.Conflict("Store tax settings changed. Request a new quote, review totals and save the draft before completing.");
         draft.CompletedOn = DateTime.UtcNow;
         draft.ModifiedOn = draft.CompletedOn.Value;
         draft.Revision++;
@@ -115,5 +178,5 @@ public sealed partial class AlphaService
 
     private static DraftView MapDraft(CheckoutDraft x) => new(x.Id, x.OrganizationId, x.StoreId, x.RegisterId, x.CashierId, x.CashierName, x.RegisterName, x.Currency,
         x.CompletedOn.HasValue ? "completed" : "draft", "not-processed", "local-entered-price-estimate", x.Revision, x.TotalCents, x.PlannedCashCents, x.PlannedCardCents, x.CreatedOn, x.ModifiedOn, x.CompletedOn,
-        x.Lines.Select(l => new DraftLineView(l.ProductId, l.Name, l.Sku, l.Quantity, l.UnitPriceCents)).ToArray());
+        x.Lines.Select(l => new DraftLineView(l.ProductId, l.Name, l.Sku, l.Quantity, l.UnitPriceCents)).ToArray(), x.SubtotalCents, x.TaxAmountCents, x.TaxEnabled, x.TaxRateBasisPoints, x.TaxMode, x.AppliedTaxConfigurationRevision);
 }

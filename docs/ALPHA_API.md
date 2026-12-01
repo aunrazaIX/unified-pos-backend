@@ -48,6 +48,7 @@ Enums retain existing numeric JSON encoding. JWT role claims/token response cons
 | GET `/organizations/{org}/completed-sales` | optional storeId, pagination | DraftView directory, completed only |
 | GET `/organizations/{org}/activity` | optional storeId | ActivityView[] grouped by currency and completed boolean |
 | GET `/drafts/{id}` | — | DraftView; inspect or resume; no state transition |
+| POST `/drafts/{id}/quote` | QuoteInput | QuoteView; owning cashier/register; persisted 15-minute preview, no draft creation or completion |
 | PUT `/drafts/{id}` | DraftInput | DraftView; create with expectedRevision=0 or autosave matching revision; owning cashier/register only |
 | POST `/drafts/{id}/complete` | RevisionInput | DraftView; owning cashier/current assigned register; sole completion transition |
 | DELETE `/drafts/{id}` | RevisionInput in JSON body | null; owner cashier or selected-store Manager; stale/completed records rejected, tombstone retained |
@@ -80,7 +81,7 @@ Store input:
 {"name":"Central","address":"12 Main Road","city":"Karachi","region":"Sindh","postalCode":"74000","country":"Pakistan","timeZoneId":"Asia/Karachi","hours":"09:00–18:00","taxSettingsNotes":"Awaiting approved tax configuration","receiptSettingsNotes":"Awaiting receipt integration","isActive":true}
 ```
 
-`name` max 100; address required max 300; timeZoneId valid and max 100; city/region/country max 100, postalCode max 30, hours max 1000, setup notes max 500. StoreView returns those fields plus id/organizationId. Setup notes are inert metadata. Alpha rejects attempts to alter legacy taxRate/receiptHeader; those retain their existing explicit API contracts and are not connected to local estimate checkout. Set isActive explicitly for new stores. RegisterView is `{id,storeId,name,isActive}`.
+`name` max 100; address required max 300; timeZoneId valid and max 100; city/region/country max 100, postalCode max 30, hours max 1000, setup notes max 500. StoreView returns those fields plus id/organizationId. Setup notes are inert metadata. Structured alpha tax settings are described below. Alpha still rejects attempts to alter legacy taxRate/receiptHeader; those retain their existing explicit API contracts. Set isActive explicitly for new stores. RegisterView is `{id,storeId,name,isActive}`.
 
 ProductInput:
 
@@ -90,7 +91,7 @@ ProductInput:
 
 registerId is required for cashier quick-add, omitted for Manager creation. name max 160, SKU/barcode max 64, category required max 100, description max 1000. Codes are trimmed/uppercased. Category text reuses or atomically creates organization category metadata. ProductView is `{id,organizationId,storeId,name,sku,barcode,category,description,syncStatus,createdAt}`. New products have no authoritative price, stock or tax contract through this endpoint. `storeId` may be null only for legacy products lacking provenance. A normalized exact duplicate returns 409 and cannot be confirmed away. Similar-name 409 includes `similarProducts: {items:[{id,name,sku}],totalCount,currentPage,pageSize}`; show candidates and resubmit reviewed IDs in confirmedSimilarIds. If totalCount exceeds the 100 candidate bound, refine the name rather than bulk-confirming a large conflict set. No endpoint marks synchronized. Existing `/catalog/products/{id}/review` is manager metadata review and does not change `syncStatus`.
 
-Create/autosave draft at `/drafts/33333333-3333-3333-3333-333333333333`:
+Backward-compatible create/autosave example for an untouched tax-Off store at `/drafts/33333333-3333-3333-3333-333333333333` (configured stores use the quote flow below):
 
 ```json
 {"registerId":"22222222-2222-2222-2222-222222222222","currency":"PKR","expectedRevision":0,"lines":[{"productId":"44444444-4444-4444-4444-444444444444","quantity":2,"unitPriceCents":125}],"plannedCashCents":200,"plannedCardCents":50}
@@ -101,7 +102,7 @@ The server derives organization, store, cashier and name/SKU snapshots. A cart h
 DraftView:
 
 ```json
-{"id":"33333333-3333-3333-3333-333333333333","organizationId":"55555555-5555-5555-5555-555555555555","storeId":"11111111-1111-1111-1111-111111111111","registerId":"22222222-2222-2222-2222-222222222222","cashierId":"66666666-6666-6666-6666-666666666666","cashierName":"Alex","registerName":"Register 1","currency":"PKR","status":"draft","paymentStatus":"not-processed","calculationBasis":"local-entered-price-estimate","revision":1,"totalCents":250,"plannedCashCents":200,"plannedCardCents":50,"createdAt":"2026-11-30T10:00:00Z","updatedAt":"2026-11-30T10:00:00Z","completedAt":null,"lines":[{"productId":"44444444-4444-4444-4444-444444444444","name":"Coffee Beans","sku":"COFFEE-001","quantity":2,"unitPriceCents":125}]}
+{"id":"33333333-3333-3333-3333-333333333333","organizationId":"55555555-5555-5555-5555-555555555555","storeId":"11111111-1111-1111-1111-111111111111","registerId":"22222222-2222-2222-2222-222222222222","cashierId":"66666666-6666-6666-6666-666666666666","cashierName":"Alex","registerName":"Register 1","currency":"PKR","status":"draft","paymentStatus":"not-processed","calculationBasis":"local-entered-price-estimate","revision":1,"subtotalCents":250,"taxAmountCents":0,"taxEnabled":false,"taxRateBasisPoints":0,"taxMode":0,"appliedTaxConfigurationRevision":0,"totalCents":250,"plannedCashCents":200,"plannedCardCents":50,"createdAt":"2026-11-30T10:00:00Z","updatedAt":"2026-11-30T10:00:00Z","completedAt":null,"lines":[{"productId":"44444444-4444-4444-4444-444444444444","name":"Coffee Beans","sku":"COFFEE-001","quantity":2,"unitPriceCents":125}]}
 ```
 
 Complete or delete with `{ "expectedRevision": 1 }`. Autosave with that revision returns 2. Completion increments revision, sets completedAt and status=completed, keeps paymentStatus=not-processed. Completion does not accept replacement lines or prices: flush autosave, await success, then complete that returned revision. Never turn a generic save into completion. Do not sum different currencies. ActivityView is `{currency,completed,count,quantity,amountCents}`; an empty scope returns `[]`.
@@ -111,3 +112,148 @@ Complete or delete with `{ "expectedRevision": 1 }`. Autosave with that revision
 400 = invalid JSON/model/quantities/allocations/pagination/idempotency key; 401 = missing/expired/revoked/invalid session; 403 = role, assignment, selection or owner mismatch; 404 = absent record/barcode; 409 = duplicate/dependency/stale revision/completed immutability/reused operation key; 429 = rate limit. Unexpected failures return sanitized 500. Validation uses ValidationProblemDetails with field errors; domain conflicts use ProblemDetails with detail/traceId and optional similarProducts.
 
 On 409 stale revision, fetch the latest record and let the operator reconcile. Never blindly autosave the stale cart under the new revision. On 401 discard server-session cookies through the existing frontend auth flow; on 403 refresh authorized context. Do not reinterpret local completion as successful gateway authorization, settlement or receipt issuance.
+
+
+## Store taxation and server quotes
+
+This applies to alpha checkout only. Legacy carts, sales, payments, refunds and
+`Location.TaxRate` retain their existing behavior. TaxSettingsNotes remains inert.
+These are administrator-supplied configurations, not jurisdictional or fiscal rules.
+
+Store POST/PUT inputs accept this group (all three together, or omit all three):
+
+```json
+{"name":"Central","address":"12 Main Road","timeZoneId":"Asia/Karachi","isActive":true,"taxEnabled":true,"taxRateBasisPoints":1800,"taxMode":0}
+```
+
+- `taxEnabled`: boolean. New and migrated stores default Off.
+- `taxRateBasisPoints`: integer 0–10000 (0–100%, a technical contract bound).
+  `1800` means 18%; `125` means 1.25%; zero is valid even when enabled.
+  Fractions of a basis point, negative rates and values above 10000 are rejected.
+- `taxMode`: numeric enum, `0` = Exclusive, `1` = Inclusive. Other values and
+  fractional numbers are rejected. New/migrated stores default Exclusive.
+- Omitting the whole group on PUT preserves existing settings, so older clients
+  cannot silently turn off taxation. Supplying only part of the group is 400.
+- StoreView (list and detail) returns all three plus `taxConfigurationRevision`.
+  Only tax configuration changes increment that revision; descriptive edits do not.
+- Owner/Admin may configure stores only in their own organization. PlatformAdmin
+  can inspect; Manager/Cashier cannot configure taxes. Existing assignment and
+  selected-store enforcement remains unchanged.
+
+### Quote → review → allocate → save → explicit complete
+
+1. Generate a draft UUID. POST `/drafts/{id}/quote` with `QuoteInput` and an
+   Idempotency-Key. For new drafts use expectedRevision=0; for an open draft use
+   the latest revision returned by GET/save. This does not create/save a draft.
+
+```json
+{"registerId":"22222222-2222-2222-2222-222222222222","currency":"PKR","expectedRevision":0,"lines":[{"productId":"44444444-4444-4444-4444-444444444444","quantity":2,"unitPriceCents":125}]}
+```
+
+Example `data` for Exclusive 18% (IDs illustrative; expiry is server-generated):
+
+```json
+{"quoteId":"55555555-5555-5555-5555-555555555555","draftId":"33333333-3333-3333-3333-333333333333","registerId":"22222222-2222-2222-2222-222222222222","storeId":"11111111-1111-1111-1111-111111111111","currency":"PKR","expectedRevision":0,"expiresAt":"2026-12-02T12:15:00Z","subtotalCents":250,"taxAmountCents":45,"totalCents":295,"taxEnabled":true,"taxRateBasisPoints":1800,"taxMode":0,"taxConfigurationRevision":1}
+```
+
+2. Display the returned subtotal, tax, total, mode, rate and enabled state. Let
+   the cashier review and allocate the **returned total**, not a frontend tax
+   calculation. PUT `/drafts/{id}` with the same quote inputs plus `quoteId` and
+   allocations; use a new Idempotency-Key for this save:
+
+```json
+{"quoteId":"55555555-5555-5555-5555-555555555555","registerId":"22222222-2222-2222-2222-222222222222","currency":"PKR","expectedRevision":0,"lines":[{"productId":"44444444-4444-4444-4444-444444444444","quantity":2,"unitPriceCents":125}],"plannedCashCents":200,"plannedCardCents":95}
+```
+
+3. Save returns DraftView and the next revision. Details, both history directories
+   and completion return persisted `subtotalCents,taxAmountCents,totalCents,
+   taxEnabled,taxRateBasisPoints,taxMode,appliedTaxConfigurationRevision` alongside
+   existing fields. `subtotalCents` always excludes tax. Stored line prices remain
+   the entered prices: net in Exclusive mode, gross in Inclusive mode.
+4. Flush pending saves, then explicitly POST `/drafts/{id}/complete` with the saved
+   `expectedRevision`. No quote, save, lookup or read performs completion.
+
+Quotes expire after 15 minutes and are bound to cashier, actual register/store,
+draft ID, expected revision, currency, product IDs, quantities, entered prices,
+and store tax configuration/revision. They cannot be transferred to another
+checkout. Product availability and scope are revalidated at save. Ignore any
+client tax amounts/settings/store claims: the server derives its store through
+the authorized active register. Quotes are persisted as immutable short-lived
+fingerprints; the idempotency response preserves the preview snapshot. An expiry
+index supports future retention cleanup; no automatic purge policy is introduced.
+
+Tax configuration changes (including changing back to old values) invalidate old
+quotes. Completion returns **409** when the open draft's applied configuration
+revision differs from the store's current revision. Fetch current draft, get a
+new quote with a **new key**, show changes for user review, update allocation,
+then save with its quoteId and complete the returned revision. Completion never
+recalculates or silently overwrites the saved breakdown. A saved reviewed quote
+may expire before completion without invalidating its persisted draft snapshot;
+configuration/revision checks still apply. Completed sales are immutable and
+retries return their original tax snapshot even if settings later change.
+
+Same-key retries return the original response, including an expired quote or an
+older save snapshot. Obtain a new quote with a new key when expired or changed;
+never reuse a key with changed inputs. Completion retains its draft-ID duplicate
+completion guard. Distinct drafts and currency groups remain separate.
+
+### Arithmetic and limits
+
+All monetary values are integer minor units (`Cents` naming is retained). Checked
+integer operations are used throughout. Sum `quantity * unitPriceCents` across
+all lines first; round tax **once per cart**, nearest minor unit, exact half up:
+
+- Off: subtotal = entered sum, tax = 0, total = entered sum, applied rate = 0.
+- Exclusive: tax = roundHalfUp(entered sum × rate / 10000), subtotal = entered
+  sum, total = subtotal + tax.
+- Inclusive: tax = roundHalfUp(entered sum × rate / (10000 + rate)), total =
+  entered sum, subtotal = total − tax.
+
+For an entered sum of 250 at 18% Inclusive: subtotal=212, tax=38, total=250.
+No per-line tax rounding, currency conversions or product/jurisdiction exemptions
+are implied. Existing limits remain: 1–100 distinct general-retail products,
+quantity 1–999, nonnegative unit prices up to 10,000,000,000; both entered sum and
+final total must be at most 10,000,000,000. Cash/card allocations are nonnegative,
+bounded, and must sum exactly to server total. Supported currencies remain PKR,
+USD, EUR, GBP, AED, CAD, AUD; reports never combine currencies.
+
+### Errors and rollout
+
+- 400: invalid rate/mode/precision, partial settings group, input/bounds violation,
+  unavailable product, or allocation not equal to calculated total.
+- 401: expired/revoked session. 403: role, organization, selected-store,
+  cashier or register scope violation. 404: missing scoped records.
+- 409: stale draft revision, missing/expired/mismatched quote, changed tax
+  configuration, deleted/completed draft, or idempotency conflict. Surface the
+  ProblemDetails `detail` and retain unsaved inputs for explicit reconciliation.
+
+Deploy migration `20261201194257_AlphaStoreTax` **before deploying this backend**.
+It adds store settings, draft tax snapshots, CheckoutQuote, and SQL constraints.
+It backfills all existing open/completed/deleted drafts as tax Off, zero tax,
+subtotal equal to the original total, preserving totals/currency/revision/times.
+Existing stores are Off even if legacy TaxRate or notes contain a rate. No legacy
+sale financial fields are rewritten. Review/apply `AlphaStoreTax.sql` through the
+normal deployment process; do not reset a database. The incremental SQL script
+requires the database to already include `20261130105259_AlphaAccountAndStoreMetadata`.
+For a new database, apply the full EF migration chain instead. With the target
+`ConnectionStrings__POSConnection` injected by deployment secret management:
+
+```sh
+dotnet ef database update --project UnifiedPOS.Infrastructure --startup-project UnifiedPOS.Infrastructure
+```
+
+The infrastructure design-time factory reads that environment key; it does not
+load API user secrets. Run migrations as a deployment step, not from cashier
+requests. Then deploy/restart the API and verify `/health` and the OpenAPI schema.
+Downgrade refuses to discard
+configured tax or quote history; use a forward migration.
+
+Frontend compatibility: response fields are additive. Untouched Off stores
+(taxConfigurationRevision=0) still accept old saves without quoteId. Once store
+settings are configured/changed, updated clients must quote before saving, even
+if taxation is later Off. Update frontend types, proxy allowlist, totals display,
+autosave sequencing, review handling and allocation logic **before enabling
+store taxation**. Pre-upgrade idempotency responses may omit additive fields;
+GET the draft for its migrated snapshot. Existing JSON enum encoding stays numeric.
+No gateway payments, offline replay, inventory mutations or fiscal receipt claims
+are added. `paymentStatus=not-processed` and calculationBasis remain unchanged.

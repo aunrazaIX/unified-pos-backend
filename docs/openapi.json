@@ -2997,6 +2997,113 @@
         }
       }
     },
+    "/api/v1/alpha/drafts/{id}/quote": {
+      "post": {
+        "tags": [
+          "Alpha"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuoteInput"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuoteInput"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuoteInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeOfQuoteView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/alpha/drafts/{id}/complete": {
       "post": {
         "tags": [
@@ -6382,7 +6489,7 @@
           },
           "password": {
             "maxLength": 128,
-            "minLength": 12,
+            "minLength": 9,
             "type": "string"
           },
           "role": {
@@ -6931,21 +7038,12 @@
         ],
         "type": "object",
         "properties": {
-          "registerId": {
-            "type": "string",
+          "quoteId": {
+            "type": [
+              "null",
+              "string"
+            ],
             "format": "uuid"
-          },
-          "currency": {
-            "pattern": "^(PKR|USD|EUR|GBP|AED|CAD|AUD)$",
-            "type": "string"
-          },
-          "lines": {
-            "maxItems": 100,
-            "minItems": 1,
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/DraftLineInput"
-            }
           },
           "plannedCashCents": {
             "maximum": 10000000000,
@@ -6966,6 +7064,22 @@
               "string"
             ],
             "format": "int64"
+          },
+          "registerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "currency": {
+            "pattern": "^(PKR|USD|EUR|GBP|AED|CAD|AUD)$",
+            "type": "string"
+          },
+          "lines": {
+            "maxItems": 100,
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DraftLineInput"
+            }
           },
           "expectedRevision": {
             "maximum": 9223372036854776000,
@@ -7160,6 +7274,49 @@
             "items": {
               "$ref": "#/components/schemas/DraftLineView"
             }
+          },
+          "subtotalCents": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64",
+            "default": 0
+          },
+          "taxAmountCents": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64",
+            "default": 0
+          },
+          "taxEnabled": {
+            "type": "boolean",
+            "default": false
+          },
+          "taxRateBasisPoints": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32",
+            "default": 0
+          },
+          "taxMode": {
+            "$ref": "#/components/schemas/TaxMode"
+          },
+          "appliedTaxConfigurationRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64",
+            "default": 0
           }
         }
       },
@@ -7474,6 +7631,32 @@
           }
         }
       },
+      "EnvelopeOfQuoteView": {
+        "required": [
+          "success",
+          "data",
+          "message"
+        ],
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean"
+          },
+          "data": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/QuoteView"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
       "EnvelopeOfRegisterView": {
         "required": [
           "success",
@@ -7617,6 +7800,33 @@
               "string"
             ],
             "format": "double"
+          },
+          "taxEnabled": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "taxRateBasisPoints": {
+            "maximum": 10000,
+            "minimum": 0,
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "taxMode": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TaxMode"
+              }
+            ]
           },
           "isActive": {
             "type": "boolean"
@@ -8009,6 +8219,139 @@
           }
         }
       },
+      "QuoteInput": {
+        "required": [
+          "currency",
+          "lines"
+        ],
+        "type": "object",
+        "properties": {
+          "registerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "currency": {
+            "pattern": "^(PKR|USD|EUR|GBP|AED|CAD|AUD)$",
+            "type": "string"
+          },
+          "lines": {
+            "maxItems": 100,
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DraftLineInput"
+            }
+          },
+          "expectedRevision": {
+            "maximum": 9223372036854776000,
+            "minimum": 0,
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          }
+        }
+      },
+      "QuoteView": {
+        "required": [
+          "quoteId",
+          "draftId",
+          "registerId",
+          "storeId",
+          "currency",
+          "expectedRevision",
+          "expiresAt",
+          "subtotalCents",
+          "taxAmountCents",
+          "totalCents",
+          "taxEnabled",
+          "taxRateBasisPoints",
+          "taxMode",
+          "taxConfigurationRevision"
+        ],
+        "type": "object",
+        "properties": {
+          "quoteId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "draftId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "registerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "storeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "expectedRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "subtotalCents": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "taxAmountCents": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "totalCents": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "taxEnabled": {
+            "type": "boolean"
+          },
+          "taxRateBasisPoints": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "taxMode": {
+            "$ref": "#/components/schemas/TaxMode"
+          },
+          "taxConfigurationRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          }
+        }
+      },
       "ReasonRequest": {
         "required": [
           "reason"
@@ -8310,8 +8653,37 @@
           },
           "isActive": {
             "type": "boolean"
+          },
+          "taxEnabled": {
+            "type": "boolean",
+            "default": false
+          },
+          "taxRateBasisPoints": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32",
+            "default": 0
+          },
+          "taxMode": {
+            "$ref": "#/components/schemas/TaxMode"
+          },
+          "taxConfigurationRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64",
+            "default": 0
           }
         }
+      },
+      "TaxMode": {
+        "type": "integer",
+        "default": 0
       },
       "TenderType": {
         "type": "integer"
@@ -8330,7 +8702,7 @@
           },
           "password": {
             "maxLength": 128,
-            "minLength": 12,
+            "minLength": 9,
             "type": "string"
           },
           "role": {

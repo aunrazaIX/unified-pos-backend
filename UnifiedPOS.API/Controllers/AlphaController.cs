@@ -63,6 +63,8 @@ public sealed class AlphaController(IAlphaService service) : ControllerBase
     [HttpGet("organizations/{organizationId:guid}/activity")] public Task<ResponseMessage> Activity(Guid organizationId, [FromQuery] Guid? storeId, CancellationToken ct) => service.ActivityAsync(organizationId, storeId, ct);
     [ProducesResponseType(typeof(Envelope<DraftView>), 200)]
     [HttpGet("drafts/{id:guid}")] public Task<ResponseMessage> InspectDraft(Guid id, CancellationToken ct) => service.InspectDraftAsync(id, ct);
+    [ProducesResponseType(typeof(Envelope<QuoteView>), 200)]
+    [HttpPost("drafts/{id:guid}/quote")] public Task<ResponseMessage> QuoteDraft(Guid id, QuoteInput model, [FromHeader(Name = "Idempotency-Key")] string key, CancellationToken ct) => service.QuoteDraftAsync(id, model, key, ct);
     [ProducesResponseType(typeof(Envelope<DraftView>), 200)]
     [HttpPut("drafts/{id:guid}")] public Task<ResponseMessage> SaveDraft(Guid id, DraftInput model, [FromHeader(Name = "Idempotency-Key")] string key, CancellationToken ct) => service.SaveDraftAsync(id, model, key, ct);
     [ProducesResponseType(typeof(Envelope<DraftView>), 200)]

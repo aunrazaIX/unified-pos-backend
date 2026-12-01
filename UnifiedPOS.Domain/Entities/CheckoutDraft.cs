@@ -10,6 +10,12 @@ public class CheckoutDraft : Entity
     public string Currency { get; set; } = "";
     public string CashierName { get; set; } = "";
     public string RegisterName { get; set; } = "";
+    public bool TaxEnabled { get; set; }
+    public int TaxRateBasisPoints { get; set; }
+    public UnifiedPOS.Domain.Enums.TaxMode TaxMode { get; set; }
+    public long AppliedTaxConfigurationRevision { get; set; }
+    public long SubtotalCents { get; set; }
+    public long TaxAmountCents { get; set; }
     public long TotalCents { get; set; }
     public long PlannedCashCents { get; set; }
     public long PlannedCardCents { get; set; }

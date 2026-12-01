@@ -33,7 +33,7 @@ All endpoint abbreviations in the table start `/api/v1/alpha`, except explicitly
 | `create-cashier-product` | POST `/products`; ProductInput with assigned registerId/storeId and barcode | Cashier quick-add is also Pending. Preserve current cart while this independent request runs. 409 similarProducts must be shown and explicitly confirmed by IDs; exact duplicate names/codes cannot be confirmed away. |
 | `delete-product` | DELETE `/products/{id}` | Selected originating-store Manager, Pending only. References from drafts/completed sales/legacy inventory block with 409; no historical lines are cascaded. |
 | `lookup-catalog-product` / keyboard and camera scanners | GET `/registers/{register}/lookup/{code}` | Assigned cashier register. Use returned product ID, do not replace/reset cart. 404 opens quick-add; 409 means ambiguous existing codes require catalog review. |
-| Initiate checkout / `save-checkout-draft` | Generate UUID, PUT `/drafts/{id}` with DraftInput expectedRevision=0 | Cashier, assigned register. Backend derives identity/store and calculates total. Keep returned revision with draft state; backend already validates allocations. |
+| Initiate checkout / `save-checkout-draft` | Generate UUID, POST `/drafts/{id}/quote`, review totals, then PUT `/drafts/{id}` with DraftInput expectedRevision=0 | Cashier, assigned register. Backend derives identity/store and calculates total. Keep returned revision with draft state; backend already validates allocations. |
 | Autosave / `/cashier/drafts/{draft}` resume | GET `/drafts/{id}`, PUT same with latest expectedRevision | Resume is a read, never implicit completion. Serialize/debounce saves and wait for pending save before completing. Retain current unsaved edits on failure. 409 requires explicit reconciliation, not blind overwrite. |
 | `delete-checkout-draft` | DELETE `/drafts/{id}` with JSON RevisionInput | Owner cashier or selected-store Manager, unfinished only. Deletion tombstone prevents a delayed original create from resurrecting it. |
 | `complete-checkout` | Flush/await save, POST `/drafts/{id}/complete` with RevisionInput | Explicit action only. Reuse operation key on transport retry; completed ID also prevents duplicate completion. Render not-processed and local-entered-price-estimate; do not show gateway success. |
@@ -54,10 +54,49 @@ All endpoint abbreviations in the table start `/api/v1/alpha`, except explicitly
 ## Unresolved product decisions
 
 - Which catalog integration is authoritative, what establishes synchronization success, and what external IDs/version/conflict rules it owns. No manual synced transition exists.
-- Authoritative pricing source, multi-currency price lists, discount/rounding/tax jurisdiction rules, and whether/when entered-price estimates become legally authoritative sales.
+- Authoritative pricing source, multi-currency price lists, discount/tax jurisdiction rules, and whether/when entered-price estimates become legally authoritative sales.
 - Inventory integration: reservation versus decrement timing, stock availability/negative stock policy and failure/compensation contract for local completion. Existing legacy stock/checkout support is audited but not connected.
 - Receipt issuance, numbering, fiscal requirements, delivery and reprint contracts. A local completion is not a fiscal receipt.
 - Provenance and duplicate reconciliation for old products with no trustworthy originating store or colliding normalized names. No automatic merge, deletion or fake synchronized state is applied.
 - Retention/purge rules for deleted-draft tombstones, authentication history, idempotency records and audit records. Retention must not permit delayed writes to recreate deleted carts or break completion history. Historical business dependencies intentionally block physical deletion.
 
 These decisions do not block the implemented local alpha workflow. Gateway processing, offline financial replay, loyalty/customers, refunds and shifts are outside new alpha work.
+
+
+## Store tax integration (2026-12-02)
+
+The executable contract, examples, rounding rule, errors and rollout steps are in
+[ALPHA_API.md, Store taxation and server quotes](ALPHA_API.md#store-taxation-and-server-quotes).
+
+- Org-admin store create/edit: submit taxEnabled, integer taxRateBasisPoints and
+  numeric taxMode (0 Exclusive, 1 Inclusive) together. Show On/Off, percentage
+  formatted from basis points, and inclusive/exclusive selection. Validate
+  0–10000 bps; 1800=18%, 125=1.25%. Do not parse taxSettingsNotes. Default new stores
+  Off. Omitting the entire group on update preserves current settings.
+- Store list/detail now returns those settings and taxConfigurationRevision.
+  Platform settings are read-only; store-admin/cashier cannot edit them.
+- Add POST `/api/v1/alpha/drafts/{id}/quote` to the authenticated server proxy
+  allowlist. It requires the usual Idempotency-Key. QuoteInput is registerId,
+  currency, expectedRevision and lines, with no allocation or client tax values.
+- Keep quoteId/expiresAt with the exact draft inputs. Render server subtotalCents,
+  taxAmountCents and totalCents; show taxEnabled, taxRateBasisPoints and taxMode.
+  Inclusive entered prices contain tax; Exclusive entered prices do not. Avoid
+  frontend recalculation or per-line tax rounding.
+- Allocate cash/card to the quote's total; save quoteId with DraftInput and await
+  returned revision before Complete. Every new save revision or edited input
+  requires a new quote. Do not autosave an unreviewed tax change. Quotes do not
+  create drafts or complete sales.
+- On tax-setting-change/stale/expired-quote 409, preserve cart input, reload draft,
+  request a quote with a new key, show new totals, ask cashier to review/update
+  allocation, then save and explicitly complete. Do not retry blindly or mark
+  sale completed on a save/quote/read. Same-key retries are historical snapshots.
+- Draft and completed-sale views add subtotalCents, taxAmountCents, taxEnabled,
+  taxRateBasisPoints, taxMode and appliedTaxConfigurationRevision. History uses
+  these persisted snapshots, never current store settings. Continue displaying
+  not-processed payment status and local-entered-price-estimate basis.
+- Coordinate deployment: apply AlphaStoreTax migration, deploy backend and this
+  frontend flow, then allow administrators to turn taxes on. Old clients remain
+  compatible only with untouched Off stores; configured stores require quotes.
+- Existing alpha totals migrate unchanged with zero tax, including completed
+  sales. No database reset, data import, inventory update, payment processing or
+  fiscal receipt behavior is part of this rollout.

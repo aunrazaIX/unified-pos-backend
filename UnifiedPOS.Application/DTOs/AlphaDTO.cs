@@ -44,22 +44,28 @@ public static class AlphaDTO
         [Range(1, 999)] public int Quantity { get; set; }
         [Range(0, 10000000000L)] public long UnitPriceCents { get; set; }
     }
-    public class DraftInput
+    public class QuoteInput
     {
         public Guid RegisterId { get; set; }
         [Required, RegularExpression("^(PKR|USD|EUR|GBP|AED|CAD|AUD)$")] public string Currency { get; set; } = "";
         [Required, MinLength(1), MaxLength(100)] public DraftLineInput[] Lines { get; set; } = [];
+        [Range(0, long.MaxValue)] public long ExpectedRevision { get; set; }
+    }
+    public class DraftInput : QuoteInput
+    {
+        public Guid? QuoteId { get; set; }
         [Range(0, 10000000000L)] public long PlannedCashCents { get; set; }
         [Range(0, 10000000000L)] public long PlannedCardCents { get; set; }
-        [Range(0, long.MaxValue)] public long ExpectedRevision { get; set; }
     }
     public class RevisionInput { [Range(1, long.MaxValue)] public long ExpectedRevision { get; set; } }
     public record OrganizationView(Guid Id, string Name, string Currency);
-    public record StoreView(Guid Id, Guid OrganizationId, string Name, string Address, string City, string Region, string PostalCode, string Country, string TimeZoneId, string Hours, string TaxSettingsNotes, string ReceiptSettingsNotes, bool IsActive);
+    public record StoreView(Guid Id, Guid OrganizationId, string Name, string Address, string City, string Region, string PostalCode, string Country, string TimeZoneId, string Hours, string TaxSettingsNotes, string ReceiptSettingsNotes, bool IsActive, bool TaxEnabled = false, int TaxRateBasisPoints = 0, TaxMode TaxMode = TaxMode.Exclusive, long TaxConfigurationRevision = 0);
     public record RegisterView(Guid Id, Guid StoreId, string Name, bool IsActive);
     public record AccountView(Guid Id, string Name, string UserName, UserRole Role, bool IsActive, Guid[] StoreIds, Guid[] RegisterIds);
     public record ProductView(Guid Id, Guid OrganizationId, Guid? StoreId, string Name, string Sku, string? Barcode, string Category, string Description, string SyncStatus, DateTime CreatedAt);
     public record DraftLineView(Guid ProductId, string Name, string Sku, int Quantity, long UnitPriceCents);
-    public record DraftView(Guid Id, Guid OrganizationId, Guid StoreId, Guid RegisterId, Guid CashierId, string CashierName, string RegisterName, string Currency, string Status, string PaymentStatus, string CalculationBasis, long Revision, long TotalCents, long PlannedCashCents, long PlannedCardCents, DateTime CreatedAt, DateTime UpdatedAt, DateTime? CompletedAt, DraftLineView[] Lines);
+    public record DraftView(Guid Id, Guid OrganizationId, Guid StoreId, Guid RegisterId, Guid CashierId, string CashierName, string RegisterName, string Currency, string Status, string PaymentStatus, string CalculationBasis, long Revision, long TotalCents, long PlannedCashCents, long PlannedCardCents, DateTime CreatedAt, DateTime UpdatedAt, DateTime? CompletedAt, DraftLineView[] Lines, long SubtotalCents = 0, long TaxAmountCents = 0, bool TaxEnabled = false, int TaxRateBasisPoints = 0, TaxMode TaxMode = TaxMode.Exclusive, long AppliedTaxConfigurationRevision = 0);
+    public record QuoteView(Guid QuoteId, Guid DraftId, Guid RegisterId, Guid StoreId, string Currency, long ExpectedRevision, DateTime ExpiresAt,
+        long SubtotalCents, long TaxAmountCents, long TotalCents, bool TaxEnabled, int TaxRateBasisPoints, TaxMode TaxMode, long TaxConfigurationRevision);
     public record ActivityView(string Currency, bool Completed, int Count, long Quantity, long AmountCents);
 }

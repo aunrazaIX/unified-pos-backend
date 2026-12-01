@@ -18,7 +18,7 @@ public sealed partial class AlphaService
         return ResponseMessage.Ok(records);
     }
 
-    private static StoreView MapStore(Location x) => new(x.Id, x.OrganizationId, x.Name, x.Address, x.City, x.Region, x.PostalCode, x.Country, x.TimeZoneId, x.Hours, x.TaxSettingsNotes, x.ReceiptSettingsNotes, x.IsActive);
+    private static StoreView MapStore(Location x) => new(x.Id, x.OrganizationId, x.Name, x.Address, x.City, x.Region, x.PostalCode, x.Country, x.TimeZoneId, x.Hours, x.TaxSettingsNotes, x.ReceiptSettingsNotes, x.IsActive, x.TaxEnabled, x.TaxRateBasisPoints, x.TaxMode, x.TaxConfigurationRevision);
 
     public async Task<ResponseMessage> InspectRecordAsync(string kind, Guid id, CancellationToken ct)
     {
@@ -81,7 +81,7 @@ public sealed partial class AlphaService
         var actor = await ActorAsync(ct);
         var ids = actor.Locations.Select(x => x.LocationId).ToArray();
         return ResponseMessage.Ok(await Repository.PageAsync<Location, StoreView>(x => x.OrganizationId == organizationId && (Platform || OrganizationAdmin || ids.Contains(x.Id)) && (page.SearchString == null || x.Name.Contains(page.SearchString)),
-            x => new StoreView(x.Id, x.OrganizationId, x.Name, x.Address, x.City, x.Region, x.PostalCode, x.Country, x.TimeZoneId, x.Hours, x.TaxSettingsNotes, x.ReceiptSettingsNotes, x.IsActive), page, ct));
+            x => new StoreView(x.Id, x.OrganizationId, x.Name, x.Address, x.City, x.Region, x.PostalCode, x.Country, x.TimeZoneId, x.Hours, x.TaxSettingsNotes, x.ReceiptSettingsNotes, x.IsActive, x.TaxEnabled, x.TaxRateBasisPoints, x.TaxMode, x.TaxConfigurationRevision), page, ct));
     }
 
     public Task<ResponseMessage> SaveStoreAsync(Guid organizationId, Guid? id, LocationRequest model, string key, CancellationToken ct) => MutateAsync("Alpha.Store.Save", key, new { organizationId, id, model }, async () =>
@@ -94,6 +94,17 @@ public sealed partial class AlphaService
         catch (InvalidTimeZoneException) { throw PosException.Invalid("Invalid time zone."); }
         var store = id.HasValue ? await Repository.FindAsync<Location>(x => x.Id == id && x.OrganizationId == organizationId, ct) ?? throw PosException.Missing() : new Location { OrganizationId = organizationId };
         if (model.TaxRate != 0 || !string.IsNullOrWhiteSpace(model.ReceiptHeader)) throw PosException.Conflict("Tax and receipt configuration use the existing explicit contracts.");
+        var taxFields = new[] { model.TaxEnabled.HasValue, model.TaxRateBasisPoints.HasValue, model.TaxMode.HasValue };
+        if (taxFields.Any(x => x) && !taxFields.All(x => x)) throw PosException.Invalid("Supply taxEnabled, taxRateBasisPoints and taxMode together.");
+        if (taxFields.All(x => x))
+        {
+            AlphaTaxCalculator.ValidateSettings(model.TaxRateBasisPoints!.Value, model.TaxMode!.Value);
+            if (store.TaxEnabled != model.TaxEnabled || store.TaxRateBasisPoints != model.TaxRateBasisPoints || store.TaxMode != model.TaxMode)
+                store.TaxConfigurationRevision = checked(store.TaxConfigurationRevision + 1);
+            store.TaxEnabled = model.TaxEnabled!.Value;
+            store.TaxRateBasisPoints = model.TaxRateBasisPoints.Value;
+            store.TaxMode = model.TaxMode.Value;
+        }
         if (id.HasValue && !model.IsActive)
         {
             var registers = await uow.OrganizationRepository.ListRegistersAsync(x => x.LocationId == store.Id, ct);

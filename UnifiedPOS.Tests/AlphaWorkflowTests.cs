@@ -13,7 +13,7 @@ using static UnifiedPOS.Application.DTOs.AlphaDTO;
 
 namespace UnifiedPOS.Tests;
 
-public class AlphaWorkflowTests
+public partial class AlphaWorkflowTests
 {
     private static string Key() => Guid.NewGuid().ToString();
 

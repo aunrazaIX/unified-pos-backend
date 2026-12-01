@@ -194,6 +194,9 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<long>("AppliedTaxConfigurationRevision")
+                        .HasColumnType("bigint");
+
                     b.Property<Guid>("CashierId")
                         .HasColumnType("uniqueidentifier");
 
@@ -243,6 +246,21 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
                     b.Property<Guid>("StoreId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<long>("SubtotalCents")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("TaxAmountCents")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("TaxEnabled")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("TaxMode")
+                        .HasColumnType("int");
+
+                    b.Property<int>("TaxRateBasisPoints")
+                        .HasColumnType("int");
+
                     b.Property<long>("TotalCents")
                         .HasColumnType("bigint");
 
@@ -265,6 +283,8 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
                     b.ToTable("CheckoutDraft", null, t =>
                         {
                             t.HasCheckConstraint("CK_CheckoutDraft_Amounts", "[TotalCents] >= 0 AND [TotalCents] <= 10000000000 AND [PlannedCashCents] >= 0 AND [PlannedCardCents] >= 0 AND [PlannedCashCents] + [PlannedCardCents] = [TotalCents] AND [Revision] > 0");
+
+                            t.HasCheckConstraint("CK_CheckoutDraft_Tax", "[SubtotalCents] BETWEEN 0 AND 10000000000 AND [TaxAmountCents] BETWEEN 0 AND 10000000000 AND [SubtotalCents] + [TaxAmountCents] = [TotalCents] AND [TaxRateBasisPoints] BETWEEN 0 AND 10000 AND [TaxMode] IN (0,1) AND [AppliedTaxConfigurationRevision] >= 0 AND ([TaxEnabled] = 1 OR ([TaxAmountCents] = 0 AND [TaxRateBasisPoints] = 0))");
                         });
                 });
 
@@ -318,6 +338,47 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
                         {
                             t.HasCheckConstraint("CK_CheckoutDraftLine_Values", "[Quantity] BETWEEN 1 AND 999 AND [UnitPriceCents] BETWEEN 0 AND 10000000000");
                         });
+                });
+
+            modelBuilder.Entity("UnifiedPOS.Domain.Entities.CheckoutQuote", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("CashierId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedOn")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("DraftId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("ExpiresOn")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Fingerprint")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<DateTime>("ModifiedOn")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("RegisterId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte[]>("Version")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExpiresOn");
+
+                    b.ToTable("CheckoutQuote");
                 });
 
             modelBuilder.Entity("UnifiedPOS.Domain.Entities.Customer", b =>
@@ -460,9 +521,21 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
                         .HasMaxLength(1000)
                         .HasColumnType("nvarchar(1000)");
 
+                    b.Property<long>("TaxConfigurationRevision")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("TaxEnabled")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("TaxMode")
+                        .HasColumnType("int");
+
                     b.Property<decimal>("TaxRate")
                         .HasPrecision(19, 4)
                         .HasColumnType("decimal(19,4)");
+
+                    b.Property<int>("TaxRateBasisPoints")
+                        .HasColumnType("int");
 
                     b.Property<string>("TaxSettingsNotes")
                         .IsRequired()
@@ -485,7 +558,10 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
                     b.HasIndex("OrganizationId", "Name")
                         .IsUnique();
 
-                    b.ToTable("Location");
+                    b.ToTable("Location", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Location_AlphaTax", "[TaxRateBasisPoints] BETWEEN 0 AND 10000 AND [TaxMode] IN (0,1) AND [TaxConfigurationRevision] >= 0");
+                        });
                 });
 
             modelBuilder.Entity("UnifiedPOS.Domain.Entities.Operation", b =>

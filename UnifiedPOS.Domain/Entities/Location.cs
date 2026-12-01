@@ -15,6 +15,10 @@ namespace UnifiedPOS.Domain.Entities
         public string TimeZoneId { get; set; } = "UTC";
         public string ReceiptHeader { get; set; } = "";
         public string Hours { get; set; } = "";
+        public bool TaxEnabled { get; set; }
+        public int TaxRateBasisPoints { get; set; }
+        public UnifiedPOS.Domain.Enums.TaxMode TaxMode { get; set; }
+        public long TaxConfigurationRevision { get; set; }
         public decimal TaxRate { get; set; }
         public bool IsActive { get; set; }
     }

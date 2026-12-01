@@ -23,6 +23,10 @@ namespace UnifiedPOS.Infrastructure.Databases
             modelBuilder.Entity<Location>().HasAlternateKey(x => new { x.Id, x.OrganizationId });
             modelBuilder.Entity<Register>().HasAlternateKey(x => new { x.Id, x.LocationId });
             modelBuilder.Entity<User>().HasAlternateKey(x => new { x.Id, x.OrganizationId });
+            modelBuilder.Entity<Location>().ToTable("Location", table => table.HasCheckConstraint("CK_Location_AlphaTax", "[TaxRateBasisPoints] BETWEEN 0 AND 10000 AND [TaxMode] IN (0,1) AND [TaxConfigurationRevision] >= 0"));
+            modelBuilder.Entity<CheckoutDraft>().ToTable("CheckoutDraft", table => table.HasCheckConstraint("CK_CheckoutDraft_Tax", "[SubtotalCents] BETWEEN 0 AND 10000000000 AND [TaxAmountCents] BETWEEN 0 AND 10000000000 AND [SubtotalCents] + [TaxAmountCents] = [TotalCents] AND [TaxRateBasisPoints] BETWEEN 0 AND 10000 AND [TaxMode] IN (0,1) AND [AppliedTaxConfigurationRevision] >= 0 AND ([TaxEnabled] = 1 OR ([TaxAmountCents] = 0 AND [TaxRateBasisPoints] = 0))"));
+            modelBuilder.Entity<CheckoutQuote>().Property(x => x.Fingerprint).HasMaxLength(64);
+            modelBuilder.Entity<CheckoutQuote>().HasIndex(x => x.ExpiresOn);
             modelBuilder.Entity<CheckoutDraft>().HasOne<Location>().WithMany().HasForeignKey(x => new { x.StoreId, x.OrganizationId }).HasPrincipalKey(x => new { x.Id, x.OrganizationId });
             modelBuilder.Entity<CheckoutDraft>().HasOne<Register>().WithMany().HasForeignKey(x => new { x.RegisterId, x.StoreId }).HasPrincipalKey(x => new { x.Id, x.LocationId });
             modelBuilder.Entity<CheckoutDraft>().HasOne<User>().WithMany().HasForeignKey(x => new { x.CashierId, x.OrganizationId }).HasPrincipalKey(x => new { x.Id, x.OrganizationId });
@@ -138,7 +142,7 @@ namespace UnifiedPOS.Infrastructure.Databases
                 entry.Entity.NormalizedName = UnifiedPOS.Application.Services.AlphaService.NormalizeName(entry.Entity.Name);
             foreach (var entry in ChangeTracker.Entries<Entity>().Where(e => e.State == EntityState.Modified))
             {
-                if (entry.Entity is AuditEvent or OutboxMessage or Operation or Payment or Refund or RefundLine or DayClose)
+                if (entry.Entity is CheckoutQuote or AuditEvent or OutboxMessage or Operation or Payment or Refund or RefundLine or DayClose)
                     throw new InvalidOperationException("Immutable records cannot be modified.");
                 entry.Entity.ModifiedOn = DateTime.UtcNow;
             }
