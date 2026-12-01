@@ -56,7 +56,7 @@ public sealed partial class AlphaService
     {
         await ActorAsync(ct);
         if (!Platform && !OrganizationAdmin) throw PosException.Forbidden();
-        return ResponseMessage.Ok(await Repository.PageAsync<Organization, OrganizationView>(x => (Platform || x.Id == OrgId) && (page.SearchString == null || x.Name.Contains(page.SearchString)), x => new OrganizationView(x.Id, x.Name, x.Currency), page, ct));
+        return ResponseMessage.Ok(await Repository.PageAsync<Organization, OrganizationView>(x => (Platform ? x.Id != OrgId : x.Id == OrgId) && (page.SearchString == null || x.Name.Contains(page.SearchString)), x => new OrganizationView(x.Id, x.Name, x.Currency), page, ct));
     }
 
     public Task<ResponseMessage> SaveOrganizationAsync(Guid? id, OrganizationInput model, string key, CancellationToken ct) => MutateAsync("Alpha.Organization.Save", key, new { id, model }, async () =>

@@ -66,6 +66,16 @@ Jwt__Issuer
 Jwt__Audience
 ```
 
+Development startup seeds `platform.admin` with the `PlatformAdmin` role in the
+`UnifiedPOS Platform` administrative organization using the existing bootstrap
+provisioner. After applying migrations to each new database, start the API in
+Development with `Bootstrap:OwnerPassword` supplied through .NET user secrets
+or `Bootstrap__OwnerPassword` in the environment. The development password is
+configured locally, not committed to the repository. Existing accounts are not
+duplicated and their passwords and roles are never overwritten. A conflicting
+role or inactive account causes provisioning to fail explicitly. Production
+still requires explicit bootstrap opt-in and a password of at least 12 characters.
+
 ## Commands
 
 ```sh

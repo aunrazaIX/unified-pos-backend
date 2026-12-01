@@ -11,6 +11,20 @@ namespace UnifiedPOS.Tests;
 public class BootstrapTests
 {
     [Fact]
+    public void PlatformAdminDevelopmentSeedAcceptsConfiguredShortPassword()
+    {
+        var options = ValidOptions();
+        options.Role = UnifiedPOS.Domain.Enums.UserRole.PlatformAdmin;
+        options.OwnerUserName = "platform.admin";
+        options.OwnerPassword = new string('x', 9);
+        options.AllowDevelopmentShortPassword = true;
+
+        Assert.True(options.IsValid());
+        options.AllowDevelopmentShortPassword = false;
+        Assert.False(options.IsValid());
+    }
+
+    [Fact]
     public async Task DevelopmentPasswordExceptionCannotBeEnabledInProduction()
     {
         var options = ValidOptions();

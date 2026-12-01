@@ -17,6 +17,29 @@ public class AlphaWorkflowTests
 {
     private static string Key() => Guid.NewGuid().ToString();
 
+    [Fact]
+    public async Task PlatformOrganizationDirectoryExcludesHomeBeforePaginationAndSearch()
+    {
+        using var f = await Fixture.Create();
+        var platform = await f.AddActor(UserRole.PlatformAdmin, true);
+        var service = f.For(platform.User, platform.Session);
+        var result = await service.OrganizationsAsync(new Pagination { PageSize = 1 }, default);
+        var page = Assert.IsType<DataListResponse<OrganizationView>>(result.data);
+        Assert.Equal(1, page.TotalCount);
+        Assert.Equal(f.Actor.OrganizationId, Assert.Single(page.Items).Id);
+
+        var search = await service.OrganizationsAsync(new Pagination { SearchString = "Other" }, default);
+        var searched = Assert.IsType<DataListResponse<OrganizationView>>(search.data);
+        Assert.Empty(searched.Items);
+        Assert.Equal(0, searched.TotalCount);
+
+        var admin = await f.AddActor(UserRole.Admin);
+        var adminResult = await f.For(admin.User, admin.Session).OrganizationsAsync(new Pagination(), default);
+        var adminPage = Assert.IsType<DataListResponse<OrganizationView>>(adminResult.data);
+        Assert.Equal(f.Actor.OrganizationId, Assert.Single(adminPage.Items).Id);
+        Assert.Equal(1, adminPage.TotalCount);
+    }
+
     [Theory]
     [InlineData("Café - Beans", "beans cafe")]
     [InlineData("  Whole\tMilk  ", "milk whole")]

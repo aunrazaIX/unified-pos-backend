@@ -69,7 +69,7 @@ Login/refresh data contains accessToken, refreshToken, expiresOn, userId, organi
 OrganizationInput/View: `{id?,name,currency}`; currency is an uppercase three-letter code. AccountInput:
 
 ```json
-{"name":"Alex","userName":"alex.cashier","password":"<12–128 characters supplied securely>","role":3,"storeIds":["11111111-1111-1111-1111-111111111111"],"registerIds":["22222222-2222-2222-2222-222222222222"]}
+{"name":"Alex","userName":"alex.cashier","password":"<9–128 characters supplied securely>","role":3,"storeIds":["11111111-1111-1111-1111-111111111111"],"registerIds":["22222222-2222-2222-2222-222222222222"]}
 ```
 
 `name` is optional, at most 100; blank display names fall back to username. Username is globally unique and 3–100 characters. AccountView contains `id,name,userName,role,isActive,storeIds,registerIds`, never passwords/hashes. AssignmentInput contains only `storeIds,registerIds`, each at most 100 unique IDs. Managers can have many stores and no register assignments; cashier creation requires one store, and all registers must belong to it. Organization-admin account assignments are empty. A fully unassigned cashier is disabled by scope checks until reassigned; org admins cannot mutate cashier assignments. Register-side replacement accepts at most 100 selected IDs; interactive existing membership/session limits are 1,000/10,000 and return conflict rather than partially applying oversized changes.

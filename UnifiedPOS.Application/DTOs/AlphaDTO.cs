@@ -15,7 +15,7 @@ public static class AlphaDTO
     {
         [StringLength(100)] public string Name { get; set; } = "";
         [Required, StringLength(100, MinimumLength = 3)] public string UserName { get; set; } = "";
-        [Required, StringLength(128, MinimumLength = 12)] public string Password { get; set; } = "";
+        [Required, StringLength(128, MinimumLength = 9)] public string Password { get; set; } = "";
         [EnumDataType(typeof(UserRole))] public UserRole Role { get; set; }
         [Required, MaxLength(100)] public Guid[] StoreIds { get; set; } = [];
         [Required, MaxLength(100)] public Guid[] RegisterIds { get; set; } = [];
