@@ -75,7 +75,7 @@ builder.Services.AddOpenApi(options => options.AddDocumentTransformer((document,
     return Task.CompletedTask;
 }));
 builder.Services.AddOptions<BootstrapOptions>().Bind(builder.Configuration.GetSection("Bootstrap"))
-    .Validate(options => options.IsValid(), "Bootstrap requires organization name, uppercase three-letter currency, owner username, and a password of 12–128 characters.")
+    .Validate(options => options.IsValid(), "Bootstrap requires organization name, uppercase three-letter currency, owner username, and a password of 9–128 characters.")
     .Validate(options => !options.Enabled || builder.Environment.IsDevelopment() || options.AllowProduction,
         "Bootstrap is restricted to Development unless Bootstrap:AllowProduction is enabled.")
     .ValidateOnStart();

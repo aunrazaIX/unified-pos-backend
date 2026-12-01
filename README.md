@@ -25,7 +25,7 @@ dotnet user-secrets set "Bootstrap:Currency" "PKR" --project UnifiedPOS.API
 dotnet user-secrets set "Bootstrap:OwnerUserName" "aun@mailinator.com" --project UnifiedPOS.API
 ```
 
-Set `Bootstrap__OwnerPassword` through your secure environment/secret manager, or use Visual Studio Manage User Secrets to add `Bootstrap:OwnerPassword`. Use a unique 12–128 character password. The requested password is eight characters; the suggested POS suffix produces eleven characters, so neither satisfies the existing policy. Do not commit credentials or reuse the SQL administrator password.
+Set `Bootstrap__OwnerPassword` through your secure environment/secret manager, or use Visual Studio Manage User Secrets to add `Bootstrap:OwnerPassword`. Use a unique 9–128 character password, consistent with account creation. Do not commit credentials or reuse the SQL administrator password.
 
 On startup a serializable transaction and SQL application lock protect initial creation. Bootstrap creates the organization and a hashed Owner password only if absent. It never resets an existing password, promotes an existing non-Owner, or creates a second initial Owner. Configuration mismatches fail startup. No bootstrap endpoint or secret-bearing response is exposed.
 
@@ -69,12 +69,12 @@ Jwt__Audience
 Development startup seeds `platform.admin` with the `PlatformAdmin` role in the
 `UnifiedPOS Platform` administrative organization using the existing bootstrap
 provisioner. After applying migrations to each new database, start the API in
-Development with `Bootstrap:OwnerPassword` supplied through .NET user secrets
-or `Bootstrap__OwnerPassword` in the environment. The development password is
-configured locally, not committed to the repository. Existing accounts are not
+Development with the requested default password `Test4321#` for a newly seeded PlatformAdmin.
+An explicit `Bootstrap:OwnerPassword` / `Bootstrap__OwnerPassword` overrides that
+default. Other bootstrap roles still require an explicitly configured password. Existing accounts are not
 duplicated and their passwords and roles are never overwritten. A conflicting
 role or inactive account causes provisioning to fail explicitly. Production
-still requires explicit bootstrap opt-in and a password of at least 12 characters.
+still requires explicit bootstrap opt-in and a password of 9–128 characters.
 
 ## Commands
 
@@ -87,3 +87,7 @@ dotnet run --project UnifiedPOS.API
 The tests do not open a database connection. They cover architecture and API security/contract metadata, but do not replace SQL Server integration tests, migrations, financial workflow tests, or end-to-end API authorization tests against persisted sessions.
 
 Restore currently reports NU1902/NU1903 for transitive `System.Security.Cryptography.Pkcs` 9.0.11. This existing dependency issue must be resolved before release; see the handover for the remaining work.
+
+Password creation and bootstrap use the shared `PasswordPolicy` (9–128 characters) in every environment. `AllowDevelopmentShortPassword` remains accepted for configuration compatibility but no longer changes validation. Production bootstrap still requires explicit `Enabled` and `AllowProduction`; it never resets existing accounts.
+
+The PlatformAdmin default is used only when creating a missing account. Bootstrap never resets an existing password on startup. Production still requires `Bootstrap:Enabled=true` and `Bootstrap:AllowProduction=true`; enable only for the controlled seed run.
