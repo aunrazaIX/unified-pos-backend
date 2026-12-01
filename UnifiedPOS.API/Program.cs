@@ -111,9 +111,9 @@ app.UseAuthentication();
 app.UseMiddleware<SessionValidationMiddleware>();
 app.UseAuthorization();
 app.MapOpenApi("/openapi/{documentName}.json");
-if (app.Environment.IsDevelopment())
+if (app.Environment.IsDevelopment() || app.Configuration.GetValue<bool>("Swagger:Enabled"))
 {
-    app.UseSwaggerUI(options => options.SwaggerEndpoint("/openapi/v1.json", "Unified POS API v1"));
+    app.UseSwaggerUI(options => options.SwaggerEndpoint("../openapi/v1.json", "Unified POS API v1"));
 }
 app.MapControllers();
 app.MapGet("/health", () => Results.Ok(new { status = "Healthy" })).AllowAnonymous();
