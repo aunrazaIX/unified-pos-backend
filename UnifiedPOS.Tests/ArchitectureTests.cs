@@ -37,7 +37,10 @@ namespace UnifiedPOS.Tests
         {
             using var context = CreateContext();
             IUnitOfWork unitOfWork = new UnitOfWork(context);
-            var properties = typeof(IUnitOfWork).GetProperties();
+            var properties = typeof(IUnitOfWork).GetProperties().Where(x => x.Name.EndsWith("Repository", StringComparison.Ordinal)).ToArray();
+            Assert.IsType<UnifiedPOS.Infrastructure.Storage.DatabaseStoreImageStorage>(unitOfWork.StoreImageStorage);
+            Assert.Same(unitOfWork.StoreImageStorage, unitOfWork.StoreImageStorage);
+            Assert.Equal(13, typeof(IUnitOfWork).GetProperties().Length);
 
             Assert.Equal(12, properties.Length);
             foreach (var property in properties)

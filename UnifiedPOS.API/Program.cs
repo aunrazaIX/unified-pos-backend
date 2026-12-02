@@ -65,7 +65,7 @@ builder.Services.AddInfrastructureLayer(builder.Configuration);
 builder.Services.AddOpenApi(options => options.AddDocumentTransformer((document, context, ct) =>
 {
     document.Info.Title = "Unified POS API";
-    document.Info.Description = "Alpha retail contracts are under /api/v1/alpha. Local completion records entered-price estimates, never processed gateway payments. See docs/ALPHA_API.md for scopes, schemas and migration requirements.";
+    document.Info.Description = "Alpha retail contracts are under /api/v1/alpha. Local completion records entered-price estimates, never processed gateway payments. PlatformAdmin can administer explicitly targeted organizations, stores, tenant accounts (roles 0-3) and catalog creation/review/eligible Pending deletion across organizations without impersonation. Owner/Admin can update their own organization and manage its stores, registers, Managers/Cashiers, assignments, products and reviews without a selected store. Tenant account escalation remains forbidden. ProductView.reviewStatus is independent of syncStatus. Existing tenant boundaries are preserved; cashier, inventory, financial and synchronization mutations remain prohibited for PlatformAdmin. Platform catalog review-queue GET requires organizationId. See docs/ALPHA_API.md for the role/action matrix, scopes, schemas and migration requirements.";
     document.Components ??= new OpenApiComponents();
     document.Components.SecuritySchemes ??= new Dictionary<string, IOpenApiSecurityScheme>();
     document.Components.SecuritySchemes["Bearer"] = new OpenApiSecurityScheme { Type = SecuritySchemeType.Http, Scheme = "bearer", BearerFormat = "JWT" };

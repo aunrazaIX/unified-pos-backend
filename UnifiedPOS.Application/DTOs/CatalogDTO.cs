@@ -35,6 +35,7 @@ namespace UnifiedPOS.Application.DTOs
             public Guid TargetId { get; set; }
             [Required, StringLength(300)] public string Reason { get; set; } = "";
         }
+        public record ReviewQueueItem(Guid Id, string Name, string Sku, string? Barcode, decimal Price, Guid CategoryId, Guid? SubmittedAtLocationId, DateTime CreatedOn);
         public record ProductResponse(Guid Id, Guid CategoryId, Guid? ParentProductId, string Name, string Sku, string? Barcode, decimal Price, int MinimumAge, bool IsTaxable, bool IsActive, Guid? MergedIntoId);
         public record StockResponse(Guid ProductId, Guid LocationId, decimal Quantity, bool IsBlocked);
     }

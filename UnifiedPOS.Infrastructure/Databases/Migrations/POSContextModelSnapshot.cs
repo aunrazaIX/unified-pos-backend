@@ -482,6 +482,10 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
                     b.Property<DateTime>("CreatedOn")
                         .HasColumnType("datetime2");
 
+                    b.Property<string>("GoogleMapsUrl")
+                        .HasMaxLength(2048)
+                        .HasColumnType("nvarchar(2048)");
+
                     b.Property<string>("Hours")
                         .IsRequired()
                         .HasMaxLength(1000)
@@ -1238,6 +1242,85 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
                     b.ToTable("Shift");
                 });
 
+            modelBuilder.Entity("UnifiedPOS.Domain.Entities.StoreImageFile", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte[]>("Contents")
+                        .IsRequired()
+                        .HasColumnType("varbinary(max)");
+
+                    b.Property<DateTime>("CreatedOn")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("ModifiedOn")
+                        .HasColumnType("datetime2");
+
+                    b.Property<byte[]>("Version")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("StoreImageFile");
+                });
+
+            modelBuilder.Entity("UnifiedPOS.Domain.Entities.StoreLocationImage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<DateTime>("CreatedOn")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("DisplayOrder")
+                        .HasColumnType("int");
+
+                    b.Property<string>("FileName")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<int>("Height")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("ModifiedOn")
+                        .HasColumnType("datetime2");
+
+                    b.Property<long>("SizeBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("StoreId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte[]>("Version")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<int>("Width")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("StoreId", "DisplayOrder")
+                        .IsUnique();
+
+                    b.ToTable("StoreLocationImage", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_StoreLocationImage_Limits", "[DisplayOrder] BETWEEN 0 AND 7 AND [SizeBytes] BETWEEN 1 AND 5242880 AND [Width] BETWEEN 1 AND 8192 AND [Height] BETWEEN 1 AND 8192 AND CAST([Width] AS bigint) * [Height] <= 16000000 AND [ContentType] IN ('image/jpeg','image/png')");
+                        });
+                });
+
             modelBuilder.Entity("UnifiedPOS.Domain.Entities.StoreStock", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1675,6 +1758,21 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("UnifiedPOS.Domain.Entities.StoreLocationImage", b =>
+                {
+                    b.HasOne("UnifiedPOS.Domain.Entities.StoreImageFile", null)
+                        .WithOne()
+                        .HasForeignKey("UnifiedPOS.Domain.Entities.StoreLocationImage", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("UnifiedPOS.Domain.Entities.Location", null)
+                        .WithMany("LocationImages")
+                        .HasForeignKey("StoreId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("UnifiedPOS.Domain.Entities.StoreStock", b =>
                 {
                     b.HasOne("UnifiedPOS.Domain.Entities.Location", null)
@@ -1737,6 +1835,11 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
             modelBuilder.Entity("UnifiedPOS.Domain.Entities.CheckoutDraft", b =>
                 {
                     b.Navigation("Lines");
+                });
+
+            modelBuilder.Entity("UnifiedPOS.Domain.Entities.Location", b =>
+                {
+                    b.Navigation("LocationImages");
                 });
 
             modelBuilder.Entity("UnifiedPOS.Domain.Entities.Refund", b =>

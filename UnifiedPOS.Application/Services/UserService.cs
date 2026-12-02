@@ -38,7 +38,7 @@ namespace UnifiedPOS.Application.Services
         }
         public async Task<ResponseMessage> SetRegistersAsync(Guid id, RegistersRequest model, string key, CancellationToken ct)
         {
-            if (request.Role != UserRole.Manager) throw PosException.Forbidden();
+            RequireManager();
             var user = await uow.UserRepository.FindUserAsync(x => x.Id == id && x.OrganizationId == OrgId && x.Role == UserRole.Cashier, ct, false) ?? throw PosException.Missing();
             if (user.Locations.Count != 1) throw PosException.Conflict("Cashier must have one assigned store.");
             return await alpha.AssignAccountAsync(id, new DTOs.AlphaDTO.AssignmentInput { StoreIds = [user.Locations.Single().LocationId], RegisterIds = model.RegisterIds }, key, ct);

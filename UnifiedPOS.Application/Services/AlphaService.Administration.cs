@@ -18,7 +18,7 @@ public sealed partial class AlphaService
         return ResponseMessage.Ok(records);
     }
 
-    private static StoreView MapStore(Location x) => new(x.Id, x.OrganizationId, x.Name, x.Address, x.City, x.Region, x.PostalCode, x.Country, x.TimeZoneId, x.Hours, x.TaxSettingsNotes, x.ReceiptSettingsNotes, x.IsActive, x.TaxEnabled, x.TaxRateBasisPoints, x.TaxMode, x.TaxConfigurationRevision);
+    private async Task<StoreView> MapStoreAsync(Location x, CancellationToken ct) => new(x.Id, x.OrganizationId, x.Name, x.Address, x.City, x.Region, x.PostalCode, x.Country, x.TimeZoneId, x.Hours, x.TaxSettingsNotes, x.ReceiptSettingsNotes, x.IsActive, x.TaxEnabled, x.TaxRateBasisPoints, x.TaxMode, x.TaxConfigurationRevision, x.GoogleMapsUrl, (await Repository.StoreImagesAsync(x.Id, ct)).Select(MapImage).ToArray());
 
     public async Task<ResponseMessage> InspectRecordAsync(string kind, Guid id, CancellationToken ct)
     {
@@ -31,7 +31,7 @@ public sealed partial class AlphaService
             case "store":
                 var store = await Repository.FindAsync<Location>(x => x.Id == id, ct) ?? throw PosException.Missing();
                 await StoreScopeAsync(store.OrganizationId, id, false, ct);
-                return ResponseMessage.Ok(MapStore(store));
+                return ResponseMessage.Ok(await MapStoreAsync(store, ct));
             case "register":
                 var register = await Repository.FindAsync<Register>(x => x.Id == id, ct) ?? throw PosException.Missing();
                 var location = await Repository.FindAsync<Location>(x => x.Id == register.LocationId, ct) ?? throw PosException.Missing();
@@ -62,7 +62,7 @@ public sealed partial class AlphaService
     public Task<ResponseMessage> SaveOrganizationAsync(Guid? id, OrganizationInput model, string key, CancellationToken ct) => MutateAsync("Alpha.Organization.Save", key, new { id, model }, async () =>
     {
         await ActorAsync(ct);
-        if (!Platform) throw PosException.Forbidden();
+        if (!Platform && (!OrganizationAdmin || !id.HasValue || id.Value != OrgId)) throw PosException.Forbidden();
         var organization = id.HasValue ? await Repository.FindAsync<Organization>(x => x.Id == id, ct) ?? throw PosException.Missing() : new Organization();
         if (string.IsNullOrWhiteSpace(model.Name)) throw PosException.Invalid("Organization name is required.");
         if (id.HasValue && organization.Currency != model.Currency) throw PosException.Conflict("Currency changes require an explicit pricing migration contract.");
@@ -81,17 +81,18 @@ public sealed partial class AlphaService
         var actor = await ActorAsync(ct);
         var ids = actor.Locations.Select(x => x.LocationId).ToArray();
         return ResponseMessage.Ok(await Repository.PageAsync<Location, StoreView>(x => x.OrganizationId == organizationId && (Platform || OrganizationAdmin || ids.Contains(x.Id)) && (page.SearchString == null || x.Name.Contains(page.SearchString)),
-            x => new StoreView(x.Id, x.OrganizationId, x.Name, x.Address, x.City, x.Region, x.PostalCode, x.Country, x.TimeZoneId, x.Hours, x.TaxSettingsNotes, x.ReceiptSettingsNotes, x.IsActive, x.TaxEnabled, x.TaxRateBasisPoints, x.TaxMode, x.TaxConfigurationRevision), page, ct));
+            x => new StoreView(x.Id, x.OrganizationId, x.Name, x.Address, x.City, x.Region, x.PostalCode, x.Country, x.TimeZoneId, x.Hours, x.TaxSettingsNotes, x.ReceiptSettingsNotes, x.IsActive, x.TaxEnabled, x.TaxRateBasisPoints, x.TaxMode, x.TaxConfigurationRevision, x.GoogleMapsUrl, x.LocationImages.OrderBy(i => i.DisplayOrder).Select(i => new StoreImageView(i.Id, i.DisplayOrder, i.FileName, i.ContentType, i.SizeBytes, i.Width, i.Height, i.CreatedOn, "/api/v1/alpha/stores/" + x.Id + "/location-images/" + i.Id)).ToArray()), page, ct));
     }
 
     public Task<ResponseMessage> SaveStoreAsync(Guid organizationId, Guid? id, LocationRequest model, string key, CancellationToken ct) => MutateAsync("Alpha.Store.Save", key, new { organizationId, id, model }, async () =>
     {
         await OrganizationScopeAsync(organizationId, ct);
-        if (!OrganizationAdmin || organizationId != OrgId) throw PosException.Forbidden();
+        if (!Platform && (!OrganizationAdmin || organizationId != OrgId)) throw PosException.Forbidden();
         if (string.IsNullOrWhiteSpace(model.Name) || string.IsNullOrWhiteSpace(model.Address)) throw PosException.Invalid("Store name and address are required.");
         try { TimeZoneInfo.FindSystemTimeZoneById(model.TimeZoneId); }
         catch (TimeZoneNotFoundException) { throw PosException.Invalid("Unknown time zone."); }
         catch (InvalidTimeZoneException) { throw PosException.Invalid("Invalid time zone."); }
+        var mapsUrl = StoreMediaPolicy.ValidateMapsUrl(model.GoogleMapsUrl);
         var store = id.HasValue ? await Repository.FindAsync<Location>(x => x.Id == id && x.OrganizationId == organizationId, ct) ?? throw PosException.Missing() : new Location { OrganizationId = organizationId };
         if (model.TaxRate != 0 || !string.IsNullOrWhiteSpace(model.ReceiptHeader)) throw PosException.Conflict("Tax and receipt configuration use the existing explicit contracts.");
         var taxFields = new[] { model.TaxEnabled.HasValue, model.TaxRateBasisPoints.HasValue, model.TaxMode.HasValue };
@@ -111,11 +112,12 @@ public sealed partial class AlphaService
             var registerIds = registers.Select(x => x.Id).ToArray();
             if (await uow.RegisterRepository.AnyShiftsAsync(x => registerIds.Contains(x.RegisterId) && x.ClosedOn == null, ct)) throw PosException.Conflict("Close active shifts before disabling a store.");
         }
+        if (model.GoogleMapsUrl != null) store.GoogleMapsUrl = mapsUrl;
         store.City = model.City.Trim(); store.Region = model.Region.Trim(); store.PostalCode = model.PostalCode.Trim(); store.Country = model.Country.Trim(); store.TaxSettingsNotes = model.TaxSettingsNotes.Trim(); store.ReceiptSettingsNotes = model.ReceiptSettingsNotes.Trim();
         store.Name = model.Name.Trim(); store.Address = model.Address.Trim(); store.TimeZoneId = model.TimeZoneId; store.Hours = model.Hours; store.IsActive = model.IsActive;
         if (!id.HasValue) Repository.Add(store);
-        Audit("Alpha.Store.Saved", store.Id, store.Id);
-        return MapStore(store);
+        AuditOrganization(organizationId, "Alpha.Store.Saved", store.Id, store.Id);
+        return await MapStoreAsync(store, ct);
     }, ct);
 
     public async Task<ResponseMessage> RegistersAsync(Guid organizationId, Guid storeId, Pagination page, CancellationToken ct)
@@ -129,13 +131,13 @@ public sealed partial class AlphaService
 
     public Task<ResponseMessage> SaveRegisterAsync(Guid storeId, Guid? id, RegisterRequest model, string key, CancellationToken ct) => MutateAsync("Alpha.Register.Save", key, new { storeId, id, model }, async () =>
     {
-        await StoreScopeAsync(OrgId, storeId, true, ct);
+        var store = await AdministrativeStoreAsync(storeId, ct);
         if (string.IsNullOrWhiteSpace(model.Name)) throw PosException.Invalid("Register name is required.");
         var register = id.HasValue ? await Repository.FindAsync<Register>(x => x.Id == id && x.LocationId == storeId, ct) ?? throw PosException.Missing() : new Register { LocationId = storeId };
         if (!model.IsActive && await uow.RegisterRepository.AnyShiftsAsync(x => x.RegisterId == register.Id && x.ClosedOn == null, ct)) throw PosException.Conflict("Close the active shift before disabling a register.");
         register.Name = model.Name.Trim(); register.IsActive = model.IsActive;
         if (!id.HasValue) Repository.Add(register);
-        Audit("Alpha.Register.Saved", register.Id, storeId);
+        AuditOrganization(store.OrganizationId, "Alpha.Register.Saved", register.Id, storeId);
         return new RegisterView(register.Id, storeId, register.Name, register.IsActive);
     }, ct);
 
@@ -157,12 +159,14 @@ public sealed partial class AlphaService
 
     public Task<ResponseMessage> AssignRegisterCashiersAsync(Guid storeId, Guid registerId, RegisterCashiersInput model, string key, CancellationToken ct) => MutateAsync("Alpha.Register.Cashiers", key, new { storeId, registerId, model }, async () =>
     {
-        await StoreScopeAsync(OrgId, storeId, true, ct);
+        var store = await AdministrativeStoreAsync(storeId, ct);
         if (!await Repository.AnyAsync<Register>(x => x.Id == registerId && x.LocationId == storeId && x.IsActive, ct)) throw PosException.Missing();
         if (model.CashierIds.Distinct().Count() != model.CashierIds.Length) throw PosException.Invalid("Duplicate cashier assignments are invalid.");
         var users = await Repository.RegisterCashiersAsync(storeId, registerId, model.CashierIds, ct);
         if (users.Count > 1000) throw PosException.Conflict("Assignment exceeds the interactive batch limit.");
-        if (model.CashierIds.Any(id => !users.Any(x => x.Id == id && x.OrganizationId == OrgId && x.Role == UserRole.Cashier && x.IsActive && x.Locations.Count == 1 && x.Locations.Single().LocationId == storeId))) throw PosException.Invalid("Select active cashiers in this store.");
+        if (model.CashierIds.Any(id => !users.Any(x => x.Id == id && x.OrganizationId == store.OrganizationId && x.Role == UserRole.Cashier && x.IsActive && x.Locations.Count == 1 && x.Locations.Single().LocationId == storeId))) throw PosException.Invalid("Select active cashiers in this store.");
+        if (users.Any(x => x.OrganizationId != store.OrganizationId || x.Role != UserRole.Cashier || x.Locations.Count != 1 || x.Locations.Single().LocationId != storeId))
+            throw PosException.Invalid("Register memberships must reference cashiers in the target organization and store.");
         var changedIds = new List<Guid>();
         foreach (var user in users)
         {
@@ -174,14 +178,14 @@ public sealed partial class AlphaService
         var sessions = await Repository.ActiveSessionsAsync(changedIds.ToArray(), ct);
         if (sessions.Count > 10000) throw PosException.Conflict("Session revocation exceeds the interactive batch limit.");
         foreach (var session in sessions) session.Revoked = true;
-        Audit("Alpha.Register.CashiersChanged", registerId, storeId);
+        AuditOrganization(store.OrganizationId, "Alpha.Register.CashiersChanged", registerId, storeId);
         return new { RegisterId = registerId, model.CashierIds };
     }, ct);
 
     private async Task ValidateAssignmentsAsync(Guid organizationId, UserRole role, Guid[] stores, Guid[] registers, CancellationToken ct)
     {
         if (stores.Distinct().Count() != stores.Length || registers.Distinct().Count() != registers.Length) throw PosException.Invalid("Duplicate assignments are invalid.");
-        if (role == UserRole.Cashier && (stores.Length > 1 || (stores.Length == 0 && registers.Length != 0))) throw PosException.Invalid("A cashier must have exactly one store.");
+        if (role == UserRole.Cashier && stores.Length != 1) throw PosException.Invalid("A cashier must have exactly one store.");
         if (role is UserRole.Owner or UserRole.Admin && stores.Length != 0) throw PosException.Invalid("Organization admins do not receive store assignments.");
         if (role != UserRole.Cashier && registers.Length != 0) throw PosException.Invalid("Only cashiers receive register assignments.");
         var locations = await uow.OrganizationRepository.ListLocationsAsync(x => x.OrganizationId == organizationId && x.IsActive && stores.Contains(x.Id), ct);
@@ -193,8 +197,8 @@ public sealed partial class AlphaService
 
     private void AccountMutationRole(UserRole target)
     {
-        if (Platform) { if (target != UserRole.Admin) throw PosException.Forbidden(); }
-        else if (OrganizationAdmin) { if (target != UserRole.Manager) throw PosException.Forbidden(); }
+        if (Platform) { if (target is not (UserRole.Owner or UserRole.Admin or UserRole.Manager or UserRole.Cashier)) throw PosException.Forbidden(); }
+        else if (OrganizationAdmin) { if (target is not (UserRole.Manager or UserRole.Cashier)) throw PosException.Forbidden(); }
         else if (request.Role == UserRole.Manager) { if (target != UserRole.Cashier) throw PosException.Forbidden(); }
         else throw PosException.Forbidden();
     }
@@ -213,7 +217,7 @@ public sealed partial class AlphaService
         user.Locations = model.StoreIds.Select(id => new UserLocation { UserId = user.Id, LocationId = id }).ToList();
         user.Registers = model.RegisterIds.Select(id => new UserRegister { UserId = user.Id, RegisterId = id }).ToList();
         Repository.Add(user);
-        AuditOrganization(organizationId, "Alpha.Account.Created", user.Id);
+        AuditOrganization(organizationId, "Alpha.Account.Created", user.Id, model.Role == UserRole.Cashier ? model.StoreIds.Single() : null);
         return new AccountView(user.Id, user.DisplayName == "" ? user.UserName : user.DisplayName, user.UserName, user.Role, user.IsActive, model.StoreIds, model.RegisterIds);
     }, ct);
 
@@ -230,7 +234,7 @@ public sealed partial class AlphaService
         foreach (var registerId in model.RegisterIds.Where(id => !user.Registers.Any(x => x.RegisterId == id))) user.Registers.Add(new UserRegister { UserId = id, RegisterId = registerId });
         // Live middleware validates assignments; revoke all sessions as defense in depth.
         await RevokeSessionsAsync(id, ct);
-        AuditOrganization(user.OrganizationId, "Alpha.Account.AssignmentsChanged", id);
+        AuditOrganization(user.OrganizationId, "Alpha.Account.AssignmentsChanged", id, user.Role == UserRole.Cashier ? model.StoreIds.Single() : null);
         return new AccountView(user.Id, user.DisplayName == "" ? user.UserName : user.DisplayName, user.UserName, user.Role, user.IsActive, model.StoreIds, model.RegisterIds);
     }, ct);
 
@@ -259,15 +263,17 @@ public sealed partial class AlphaService
                 entity = await Repository.FindAsync<Organization>(x => x.Id == id, ct) ?? throw PosException.Missing();
                 break;
             case "store":
-                entity = await Repository.FindAsync<Location>(x => x.Id == id && x.OrganizationId == OrgId, ct) ?? throw PosException.Missing();
-                if (!OrganizationAdmin) throw PosException.Forbidden();
+                var store = await Repository.FindAsync<Location>(x => x.Id == id, ct) ?? throw PosException.Missing();
+                await StoreMediaAdminAsync(store.OrganizationId, id, ct);
+                entity = store;
                 break;
             case "register":
                 var register = await Repository.FindAsync<Register>(x => x.Id == id, ct) ?? throw PosException.Missing();
-                await StoreScopeAsync(OrgId, register.LocationId, true, ct); entity = register;
+                await AdministrativeStoreAsync(register.LocationId, ct); entity = register;
                 break;
             case "user":
                 var user = await uow.UserRepository.FindUserAsync(x => x.Id == id, ct) ?? throw PosException.Missing();
+                if (id == ActorId) throw PosException.Forbidden();
                 await OrganizationScopeAsync(user.OrganizationId, ct); AccountMutationRole(user.Role);
                 if (request.Role == UserRole.Manager && (user.Locations.Count != 1 || user.Locations.Single().LocationId != await SelectedStoreAsync(ct))) throw PosException.Forbidden();
                 entity = user;
@@ -275,6 +281,7 @@ public sealed partial class AlphaService
             default: throw PosException.Invalid("Unknown record kind.");
         }
         if (await Repository.HasDependenciesAsync(kind, id, ct)) throw PosException.Conflict("Remove assignments and dependent records before deletion; historical records cannot be removed.");
+        var accountStoreId = entity is User targetAccount && targetAccount.Locations.Count == 1 ? targetAccount.Locations.Single().LocationId : (Guid?)null;
         if (entity is User account)
         {
             var sessions = await uow.UserRepository.ListSessionsAsync(x => x.UserId == id, ct, true, 10001);
@@ -282,8 +289,16 @@ public sealed partial class AlphaService
             foreach (var session in sessions) Repository.Remove(session);
             account.Registers.Clear(); account.Locations.Clear();
         }
-        var auditOrganizationId = entity switch { Organization organization => organization.Id, User user => user.OrganizationId, _ => OrgId };
-        Repository.Remove(entity); AuditOrganization(auditOrganizationId, "Alpha.Record.Deleted", id);
+        var auditStoreId = entity switch { Location store => (Guid?)store.Id, Register register => register.LocationId, User => accountStoreId, _ => null };
+        var auditOrganizationId = entity switch
+        {
+            Organization organization => organization.Id,
+            User user => user.OrganizationId,
+            Location store => store.OrganizationId,
+            Register register => (await Repository.FindAsync<Location>(x => x.Id == register.LocationId, ct) ?? throw PosException.Missing()).OrganizationId,
+            _ => throw new InvalidOperationException("Unknown administrative entity.")
+        };
+        Repository.Remove(entity); AuditOrganization(auditOrganizationId, "Alpha.Record.Deleted", id, auditStoreId);
         return null;
     }, ct);
 }

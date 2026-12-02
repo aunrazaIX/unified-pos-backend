@@ -69,10 +69,16 @@ namespace UnifiedPOS.Application.Services
             return uow.ExecuteAsync(async () =>
             {
                 var scopedHash = hash;
-                if (action.StartsWith("Alpha.", StringComparison.Ordinal))
+                if (action.StartsWith("Alpha.", StringComparison.Ordinal) || action is "Product.Review" or "Register.Save")
                 {
                     var actor = await uow.UserRepository.FindUserAsync(x => x.Id == ActorId && x.OrganizationId == OrgId && x.IsActive && x.Role == request.Role, ct, false) ?? throw PosException.Forbidden();
                     var session = await uow.UserRepository.FindSessionAsync(x => x.Id == request.SessionId && x.UserId == ActorId && !x.Revoked && x.ExpiresOn > DateTime.UtcNow, ct, false) ?? throw new PosException(401, "Session expired or revoked.");
+                    if (actor.Role == UserRole.Manager && action != "Alpha.Store.Select")
+                    {
+                        if (session.SelectedStoreId is not Guid selected || !actor.Locations.Any(x => x.LocationId == selected)
+                            || (await uow.OrganizationRepository.FindLocationAsync(x => x.Id == selected && x.OrganizationId == OrgId && x.IsActive, ct, false)) == null)
+                            throw PosException.Forbidden();
+                    }
                     Guid[] activeRegisters = [];
                     if (actor.Role == UserRole.Cashier)
                     {

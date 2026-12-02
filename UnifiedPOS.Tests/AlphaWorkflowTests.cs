@@ -138,7 +138,7 @@ public partial class AlphaWorkflowTests
     }
 
     [Fact]
-    public async Task PlatformCanInspectOtherOrganizationsButCannotMutateStoreRecords()
+    public async Task PlatformCanInspectOtherOrganizationsAndAdministerStoreRecords()
     {
         using var f = await Fixture.Create(); var id = Guid.NewGuid();
         await f.Service.SaveDraftAsync(id, f.Input(), Key(), default);
@@ -146,8 +146,8 @@ public partial class AlphaWorkflowTests
         var service = f.For(platform.User, platform.Session);
         Assert.IsType<DraftView>((await service.InspectDraftAsync(id, default)).data);
         Assert.Single(Assert.IsType<DataListResponse<DraftView>>((await service.DraftsAsync(f.Actor.OrganizationId, null, false, new(), default)).data).Items);
-        await AssertStatus(403, () => service.SaveRegisterAsync(f.Store.Id, null, new() { Name = "Forbidden" }, Key(), default));
-        await AssertStatus(403, () => service.CreateProductAsync(f.ProductInput(), Key(), default));
+        Assert.IsType<RegisterView>((await service.SaveRegisterAsync(f.Store.Id, null, new() { Name = "Platform register" }, Key(), default)).data);
+        Assert.IsType<ProductView>((await service.CreateProductAsync(f.ProductInput(), Key(), default)).data);
     }
 
     [Fact]
@@ -407,8 +407,8 @@ public partial class AlphaWorkflowTests
     public async Task PersonaCreationBoundariesAreEnforcedServerSide()
     {
         using var f = await Fixture.Create(); var admin = await f.AddActor(UserRole.Admin); var service = f.For(admin.User, admin.Session);
-        await AssertStatus(403, () => service.CreateAccountAsync(f.Actor.OrganizationId, new() { UserName = "cashier2", Password = "long-enough-password", Role = UserRole.Cashier, StoreIds = [f.Store.Id] }, Key(), default));
-        await AssertStatus(403, () => service.SaveRegisterAsync(f.Store.Id, null, new() { Name = "Denied" }, Key(), default));
+        Assert.IsType<AccountView>((await service.CreateAccountAsync(f.Actor.OrganizationId, new() { UserName = "cashier2", Password = "long-enough-password", Role = UserRole.Cashier, StoreIds = [f.Store.Id] }, Key(), default)).data);
+        Assert.IsType<RegisterView>((await service.SaveRegisterAsync(f.Store.Id, null, new() { Name = "Authorized" }, Key(), default)).data);
         await AssertStatus(403, () => f.Service.SelectStoreAsync(new() { StoreId = f.Store.Id }, Key(), default));
     }
 
@@ -505,6 +505,7 @@ public partial class AlphaWorkflowTests
     private sealed class TestUnitOfWork(POSContext context) : IUnitOfWork
     {
         private readonly UnitOfWork inner = new(context);
+        public IStoreImageStorage StoreImageStorage => inner.StoreImageStorage;
         public IAlphaRepository AlphaRepository => inner.AlphaRepository;
         public IOrganizationRepository OrganizationRepository => inner.OrganizationRepository;
         public IUserRepository UserRepository => inner.UserRepository;

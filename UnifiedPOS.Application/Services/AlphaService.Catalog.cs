@@ -35,7 +35,7 @@ public sealed partial class AlphaService
         return ResponseMessage.Ok(await Repository.PageAsync<Product, ProductView>(x => x.OrganizationId == organizationId && x.MergedIntoId == null &&
             (!storeId.HasValue || x.SubmittedAtLocationId == storeId) && (synced ? x.SyncedOn != null : x.SyncedOn == null) &&
             (page.SearchString == null || x.Name.Contains(page.SearchString) || x.Sku.Contains(page.SearchString) || x.Barcode == page.SearchString),
-            x => new ProductView(x.Id, x.OrganizationId, x.SubmittedAtLocationId, x.Name, x.Sku, x.Barcode, x.Category.Name, x.Description, x.SyncedOn == null ? "pending" : "synced", x.CreatedOn), page, ct));
+            x => new ProductView(x.Id, x.OrganizationId, x.SubmittedAtLocationId, x.Name, x.Sku, x.Barcode, x.Category.Name, x.Description, x.SyncedOn == null ? "pending" : "synced", x.CreatedOn, x.PendingReview ? "pending" : x.ReviewedOn != null && x.ReviewedBy != null ? (x.IsActive ? "approved" : "rejected") : "not-required"), page, ct));
     }
 
     public async Task<ResponseMessage> ProductAsync(Guid id, CancellationToken ct)
@@ -67,46 +67,57 @@ public sealed partial class AlphaService
 
     public Task<ResponseMessage> CreateProductAsync(ProductInput model, string key, CancellationToken ct) => MutateAsync("Alpha.Product.Create", key, model, async () =>
     {
+        Location store;
         if (request.Role == UserRole.Cashier)
         {
             var actor = await ActorAsync(ct);
             if (actor.Locations.Count != 1 || actor.Locations.Single().LocationId != model.StoreId || actor.Registers.Count == 0 || string.IsNullOrWhiteSpace(model.Barcode)) throw PosException.Forbidden();
             if (!model.RegisterId.HasValue) throw PosException.Invalid("Register id is required for cashier quick-add.");
-            await CashierRegisterAsync(model.RegisterId.Value, ct);
+            store = (await CashierRegisterAsync(model.RegisterId.Value, ct)).Store;
         }
-        else await StoreScopeAsync(OrgId, model.StoreId, true, ct);
-        if (await Repository.AnyAsync<Product>(x => x.OrganizationId == OrgId && x.NormalizedName == null, ct)) throw PosException.Conflict("The organization catalog requires name normalization before new products can be added.");
+        else store = await AdministrativeStoreAsync(model.StoreId, ct);
+        var organizationId = store.OrganizationId;
+        if (model.RegisterId.HasValue && !await Repository.AnyAsync<Register>(x => x.Id == model.RegisterId && x.LocationId == store.Id, ct))
+            throw PosException.Invalid("Register must belong to the target store.");
+        if (model.ConfirmedSimilarIds.Length != 0)
+        {
+            var confirmed = await Repository.PageAsync<Product, Guid>(x => x.OrganizationId == organizationId && model.ConfirmedSimilarIds.Contains(x.Id),
+                x => x.Id, new Pagination { PageSize = 100 }, ct);
+            if (confirmed.TotalCount != model.ConfirmedSimilarIds.Distinct().Count()) throw PosException.Invalid("Confirmed products must belong to the target organization.");
+        }
+        if (await Repository.AnyAsync<Product>(x => x.OrganizationId == organizationId && x.NormalizedName == null, ct)) throw PosException.Conflict("The organization catalog requires name normalization before new products can be added.");
         var name = model.Name.Trim();
         var normalized = NormalizeName(name);
         var sku = model.Sku.Trim().ToUpperInvariant();
         var barcode = string.IsNullOrWhiteSpace(model.Barcode) ? null : model.Barcode.Trim().ToUpperInvariant();
         if (normalized.Length == 0 || sku.Length == 0 || string.IsNullOrWhiteSpace(model.Category)) throw PosException.Invalid("Name, SKU and category are required.");
-        if (await Repository.AnyAsync<Product>(x => x.OrganizationId == OrgId && (x.Sku == sku || x.Barcode == sku || (barcode != null && (x.Barcode == barcode || x.Sku == barcode)) || x.NormalizedName == normalized), ct))
+        if (await Repository.AnyAsync<Product>(x => x.OrganizationId == organizationId && (x.Sku == sku || x.Barcode == sku || (barcode != null && (x.Barcode == barcode || x.Sku == barcode)) || x.NormalizedName == normalized), ct))
             throw PosException.Conflict("A product with the same SKU, barcode or normalized name already exists.");
-        var similar = await Repository.PageAsync<Product, object>(x => x.OrganizationId == OrgId && x.MergedIntoId == null && (x.Name.Contains(name) || name.Contains(x.Name) || (x.NormalizedName != null && (x.NormalizedName.Contains(normalized) || normalized.Contains(x.NormalizedName)))) && !model.ConfirmedSimilarIds.Contains(x.Id),
+        var similar = await Repository.PageAsync<Product, object>(x => x.OrganizationId == organizationId && x.MergedIntoId == null && (x.Name.Contains(name) || name.Contains(x.Name) || (x.NormalizedName != null && (x.NormalizedName.Contains(normalized) || normalized.Contains(x.NormalizedName)))) && !model.ConfirmedSimilarIds.Contains(x.Id),
             x => new { x.Id, x.Name, x.Sku }, new Pagination { PageSize = 100 }, ct);
         if (similar.TotalCount > 0) throw new ProductConflictException(similar);
         var categoryName = model.Category.Trim();
-        var category = await Repository.FindAsync<Category>(x => x.OrganizationId == OrgId && x.Name == categoryName, ct);
-        if (category == null) { category = new Category { OrganizationId = OrgId, Name = categoryName }; Repository.Add(category); }
-        var product = new Product { OrganizationId = OrgId, SubmittedAtLocationId = model.StoreId, CategoryId = category.Id, Name = name, NormalizedName = normalized,
+        var category = await Repository.FindAsync<Category>(x => x.OrganizationId == organizationId && x.Name == categoryName, ct);
+        if (category == null) { category = new Category { OrganizationId = organizationId, Name = categoryName }; Repository.Add(category); }
+        var product = new Product { OrganizationId = organizationId, SubmittedAtLocationId = model.StoreId, CategoryId = category.Id, Name = name, NormalizedName = normalized,
             Sku = sku, Barcode = barcode, Description = model.Description.Trim(), IsTaxable = false, MinimumAge = 0, PendingReview = request.Role == UserRole.Cashier };
         Repository.Add(product);
-        Audit("Alpha.Product.CreatedPending", product.Id, model.StoreId);
+        AuditOrganization(organizationId, "Alpha.Product.CreatedPending", product.Id, model.StoreId);
         return MapProduct(product, category.Name);
     }, ct);
 
     public Task<ResponseMessage> DeleteProductAsync(Guid id, string key, CancellationToken ct) => MutateAsync("Alpha.Product.Delete", key, new { id }, async () =>
     {
-        var product = await Repository.FindAsync<Product>(x => x.Id == id && x.OrganizationId == OrgId, ct) ?? throw PosException.Missing();
-        if (request.Role != UserRole.Manager || !product.SubmittedAtLocationId.HasValue) throw PosException.Forbidden();
-        await StoreScopeAsync(OrgId, product.SubmittedAtLocationId.Value, true, ct);
+        var product = await Repository.FindAsync<Product>(x => x.Id == id && (Platform || x.OrganizationId == OrgId), ct) ?? throw PosException.Missing();
+        if (!Platform && !OrganizationAdmin && (request.Role != UserRole.Manager || !product.SubmittedAtLocationId.HasValue)) throw PosException.Forbidden();
+        await OrganizationScopeAsync(product.OrganizationId, ct);
+        if (product.SubmittedAtLocationId.HasValue) await StoreScopeAsync(product.OrganizationId, product.SubmittedAtLocationId.Value, true, ct);
         if (product.SyncedOn.HasValue) throw PosException.Conflict("Only Pending products can be deleted.");
         if (await Repository.HasDependenciesAsync("product", id, ct)) throw PosException.Conflict("Product has dependent records and cannot be deleted.");
         Repository.Remove(product);
-        Audit("Alpha.Product.Deleted", id, product.SubmittedAtLocationId);
+        AuditOrganization(product.OrganizationId, "Alpha.Product.Deleted", id, product.SubmittedAtLocationId);
         return null;
     }, ct);
 
-    private static ProductView MapProduct(Product x, string category) => new(x.Id, x.OrganizationId, x.SubmittedAtLocationId, x.Name, x.Sku, x.Barcode, category, x.Description, x.SyncedOn.HasValue ? "synced" : "pending", x.CreatedOn);
+    private static ProductView MapProduct(Product x, string category) => new(x.Id, x.OrganizationId, x.SubmittedAtLocationId, x.Name, x.Sku, x.Barcode, category, x.Description, x.SyncedOn.HasValue ? "synced" : "pending", x.CreatedOn, x.PendingReview ? "pending" : x.ReviewedOn.HasValue && x.ReviewedBy.HasValue ? (x.IsActive ? "approved" : "rejected") : "not-required");
 }

@@ -20,6 +20,11 @@ namespace UnifiedPOS.Infrastructure.Databases
                 foreach (var property in type.GetProperties().Where(p => p.PropertyType == typeof(decimal) || p.PropertyType == typeof(decimal?)))
                     entity.Property(property.Name).HasPrecision(19, 4);
             }
+            modelBuilder.Entity<Location>().Property(x => x.GoogleMapsUrl).HasMaxLength(2048);
+            modelBuilder.Entity<Location>().HasMany(x => x.LocationImages).WithOne().HasForeignKey(x => x.StoreId);
+            modelBuilder.Entity<StoreLocationImage>().HasOne<StoreImageFile>().WithOne().HasForeignKey<StoreLocationImage>(x => x.Id);
+            modelBuilder.Entity<StoreLocationImage>().HasIndex(x => new { x.StoreId, x.DisplayOrder }).IsUnique();
+            modelBuilder.Entity<StoreLocationImage>().ToTable("StoreLocationImage", t => t.HasCheckConstraint("CK_StoreLocationImage_Limits", "[DisplayOrder] BETWEEN 0 AND 7 AND [SizeBytes] BETWEEN 1 AND 5242880 AND [Width] BETWEEN 1 AND 8192 AND [Height] BETWEEN 1 AND 8192 AND CAST([Width] AS bigint) * [Height] <= 16000000 AND [ContentType] IN ('image/jpeg','image/png')"));
             modelBuilder.Entity<Location>().HasAlternateKey(x => new { x.Id, x.OrganizationId });
             modelBuilder.Entity<Register>().HasAlternateKey(x => new { x.Id, x.LocationId });
             modelBuilder.Entity<User>().HasAlternateKey(x => new { x.Id, x.OrganizationId });

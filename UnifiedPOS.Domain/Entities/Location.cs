@@ -3,6 +3,8 @@ namespace UnifiedPOS.Domain.Entities
 {
     public class Location : Entity
     {
+        public string? GoogleMapsUrl { get; set; }
+        public List<StoreLocationImage> LocationImages { get; set; } = [];
         public Guid OrganizationId { get; set; }
         public string City { get; set; } = "";
         public string Region { get; set; } = "";

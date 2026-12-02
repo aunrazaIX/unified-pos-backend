@@ -15,6 +15,41 @@ namespace UnifiedPOS.API.Controllers;
 [ProducesResponseType(typeof(ProblemDetails), 409)]
 public sealed class AlphaController(IAlphaService service) : ControllerBase
 {
+    [HttpPost("organizations/{organizationId:guid}/stores/{storeId:guid}/location-images")]
+    [Consumes("multipart/form-data")]
+    [RequestSizeLimit(43 * 1024 * 1024)]
+    [RequestFormLimits(MultipartBodyLengthLimit = 43 * 1024 * 1024)]
+    [ProducesResponseType(typeof(Envelope<StoreImageView[]>), 200)]
+    public async Task<ResponseMessage> UploadStoreImages(Guid organizationId, Guid storeId, [FromForm] StoreImagesForm model, [FromHeader(Name = "Idempotency-Key")] string key, CancellationToken ct)
+    {
+        var streams = new List<Stream>();
+        try
+        {
+            foreach (var file in model.Files) streams.Add(file.OpenReadStream());
+            return await service.UploadStoreImagesAsync(organizationId, storeId, streams.Select(x => new ImageUpload(x)).ToArray(), key, ct);
+        }
+        finally { foreach (var stream in streams) await stream.DisposeAsync(); }
+    }
+    public sealed class StoreImagesForm
+    {
+        [System.ComponentModel.DataAnnotations.Required, System.ComponentModel.DataAnnotations.MinLength(1), System.ComponentModel.DataAnnotations.MaxLength(8)]
+        public List<IFormFile> Files { get; set; } = [];
+    }
+    [HttpDelete("organizations/{organizationId:guid}/stores/{storeId:guid}/location-images/{imageId:guid}")]
+    public Task<ResponseMessage> DeleteStoreImage(Guid organizationId, Guid storeId, Guid imageId, [FromHeader(Name = "Idempotency-Key")] string key, CancellationToken ct) => service.DeleteStoreImageAsync(organizationId, storeId, imageId, key, ct);
+    [HttpPut("organizations/{organizationId:guid}/stores/{storeId:guid}/google-maps")]
+    [ProducesResponseType(typeof(Envelope<StoreView>), 200)]
+    public Task<ResponseMessage> SaveStoreMaps(Guid organizationId, Guid storeId, StoreMapsInput model, [FromHeader(Name = "Idempotency-Key")] string key, CancellationToken ct) => service.SaveStoreMapsAsync(organizationId, storeId, model, key, ct);
+    [HttpGet("stores/{storeId:guid}/location-images/{imageId:guid}")]
+    [Produces("image/jpeg", "image/png")]
+    [ProducesResponseType(typeof(Stream), 200)]
+    public async Task<IActionResult> DownloadStoreImage(Guid storeId, Guid imageId, CancellationToken ct)
+    {
+        var image = await service.DownloadStoreImageAsync(storeId, imageId, ct);
+        Response.Headers["X-Content-Type-Options"] = "nosniff";
+        return File(image.Contents, image.ContentType, image.FileName);
+    }
+
     [HttpPut("stores/{storeId:guid}/registers/{registerId:guid}/cashiers")] public Task<ResponseMessage> AssignRegisterCashiers(Guid storeId, Guid registerId, RegisterCashiersInput model, [FromHeader(Name = "Idempotency-Key")] string key, CancellationToken ct) => service.AssignRegisterCashiersAsync(storeId, registerId, model, key, ct);
     [HttpGet("records/{kind}/{id:guid}")] public Task<ResponseMessage> InspectRecord(string kind, Guid id, CancellationToken ct) => service.InspectRecordAsync(kind, id, ct);
     [ProducesResponseType(typeof(Envelope<DataListResponse<object>>), 200)]
@@ -48,6 +83,7 @@ public sealed class AlphaController(IAlphaService service) : ControllerBase
     [HttpDelete("records/{kind}/{id:guid}")] public Task<ResponseMessage> DeleteRecord(string kind, Guid id, [FromHeader(Name = "Idempotency-Key")] string key, CancellationToken ct) => service.DeleteRecordAsync(kind, id, key, ct);
     [ProducesResponseType(typeof(Envelope<DataListResponse<ProductView>>), 200)]
     [HttpGet("organizations/{organizationId:guid}/products")] public Task<ResponseMessage> Products(Guid organizationId, [FromQuery] Guid? storeId, [FromQuery] string status, [FromQuery] Pagination page, CancellationToken ct) => service.ProductsAsync(organizationId, storeId, status, page, ct);
+    [EndpointDescription("ProductView.reviewStatus is persisted review state: pending, approved, rejected, or not-required (never reviewed/not required). It is independent of syncStatus; review never synchronizes a product.")]
     [ProducesResponseType(typeof(Envelope<ProductView>), 200)]
     [HttpGet("products/{id:guid}")] public Task<ResponseMessage> Product(Guid id, CancellationToken ct) => service.ProductAsync(id, ct);
     [ProducesResponseType(typeof(Envelope<ProductView>), 200)]

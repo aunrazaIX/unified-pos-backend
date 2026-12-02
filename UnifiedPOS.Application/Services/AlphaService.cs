@@ -14,8 +14,8 @@ public sealed partial class AlphaService(IUnitOfWork uow, IRequestContext reques
     : ServiceBase(uow, request), IAlphaService
 {
     private IAlphaRepository Repository => uow.AlphaRepository;
-    private void AuditOrganization(Guid organizationId, string action, Guid id) => Repository.Add(new AuditEvent
-        { OrganizationId = organizationId, ActorId = ActorId, Action = action, EntityId = id });
+    private void AuditOrganization(Guid organizationId, string action, Guid id, Guid? storeId = null, string? reason = null) => Repository.Add(new AuditEvent
+        { OrganizationId = organizationId, ActorId = ActorId, Action = action, EntityId = id, LocationId = storeId, Reason = reason });
     private bool Platform => request.Role == UserRole.PlatformAdmin;
     private bool OrganizationAdmin => request.Role is UserRole.Owner or UserRole.Admin;
 
@@ -42,7 +42,6 @@ public sealed partial class AlphaService(IUnitOfWork uow, IRequestContext reques
 
     private async Task<Location> StoreScopeAsync(Guid organizationId, Guid storeId, bool mutate, CancellationToken ct)
     {
-        if (mutate && (Platform || OrganizationAdmin)) throw PosException.Forbidden();
         await OrganizationScopeAsync(organizationId, ct);
         var store = await Repository.FindAsync<Location>(x => x.Id == storeId && x.OrganizationId == organizationId, ct) ?? throw PosException.Missing();
         if (Platform) return store;
@@ -58,6 +57,13 @@ public sealed partial class AlphaService(IUnitOfWork uow, IRequestContext reques
         }
         if (!store.IsActive) throw PosException.Forbidden();
         return store;
+    }
+
+    // Derive tenant authority from the persisted store, never the platform actor's home tenant.
+    private async Task<Location> AdministrativeStoreAsync(Guid storeId, CancellationToken ct)
+    {
+        var store = await Repository.FindAsync<Location>(x => x.Id == storeId, ct) ?? throw PosException.Missing();
+        return await StoreScopeAsync(store.OrganizationId, storeId, true, ct);
     }
 
     private async Task<(Register Register, Location Store, User Actor)> CashierRegisterAsync(Guid id, CancellationToken ct)

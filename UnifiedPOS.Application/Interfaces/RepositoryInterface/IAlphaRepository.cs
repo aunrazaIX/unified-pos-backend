@@ -7,6 +7,7 @@ namespace UnifiedPOS.Application.Interfaces.RepositoryInterface;
 
 public interface IAlphaRepository
 {
+    Task<List<StoreLocationImage>> StoreImagesAsync(Guid storeId, CancellationToken ct);
     Task<DataListResponse<object>> InspectLegacyAsync(Guid organizationId, string kind, Guid? id, Pagination page, CancellationToken ct);
     Task<T?> FindAsync<T>(Expression<Func<T, bool>> filter, CancellationToken ct) where T : Entity;
     Task<bool> AnyAsync<T>(Expression<Func<T, bool>> filter, CancellationToken ct) where T : Entity;

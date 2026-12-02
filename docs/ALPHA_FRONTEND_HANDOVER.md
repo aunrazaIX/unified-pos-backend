@@ -17,21 +17,21 @@ All endpoint abbreviations in the table start `/api/v1/alpha`, except explicitly
 | `snapshot` / `usePlatform` | Compose paginated organizations, stores, accounts, registers, products, drafts and completed-sales reads for the current authorized context | There is no unbounded whole-database snapshot endpoint. Fetch the directories needed by the route, bounded quick links, and real totalCount/activity values. Do not fabricate absent modules/counts. |
 | Platform `/organizations`, `create-organization` | GET/POST `/organizations`; OrganizationInput/View | Platform only for create; supply explicit default currency (frontend previously had no organization currency). 400/409 errors. |
 | Organization detail and organization-admin directory, `assign-org-admin` | GET `/records/organization/{id}`; GET/POST `/organizations/{org}/accounts`; AccountInput role=1 | Platform creates organization admins. Filter account role=1 on loaded directory pages when displaying administrators; fetch full paginated directory for full lists. Never expose credentials. |
-| Org/platform organization stores and `/stores`, `create-store` | GET `/organizations/{org}/stores`; GET `/records/store/{id}`; POST/PUT `/organizations/{org}/stores[/{id}]`; LocationRequest/StoreView | Org admin writes own stores; Platform reads. Map timeZone -> timeZoneId. Preserve structured address fields. Map taxSettings/receiptSettings to inert taxSettingsNotes/receiptSettingsNotes, not live tax/receipt settings. Set isActive explicitly. |
-| `/administrators`, org store administrators, `create-store-admin` | GET `/organizations/{org}/accounts`; POST same path with AccountInput role=2 | Organization admin creates own store admins; storeIds supports many assigned stores. Username/password/name validation is server-enforced; production creation requires 9–128 character passwords (local frontend previously accepted 8). |
-| `update-store-access` | PUT `/accounts/{user}/assignments`; `{storeIds,registerIds:[]}` -> AccountView | Organization admin only for own Manager. Existing assignments come back in AccountView. Assignment replacement revokes target sessions; removed store access takes effect immediately. |
+| Org/platform organization stores and `/stores`, `create-store` | GET `/organizations/{org}/stores`; GET `/records/store/{id}`; POST/PUT `/organizations/{org}/stores[/{id}]`; LocationRequest/StoreView | Org admin writes own stores; Platform manages target organization stores. Map timeZone -> timeZoneId. Preserve structured address fields. Map taxSettings/receiptSettings to inert taxSettingsNotes/receiptSettingsNotes, not live tax/receipt settings. Set isActive explicitly. |
+| `/administrators`, org store administrators, `create-store-admin` | GET `/organizations/{org}/accounts`; POST same path with AccountInput role=2 | Platform creates target-organization store admins; organization admin creates own store admins; storeIds supports many assigned stores. Username/password/name validation is server-enforced; production creation requires 9–128 character passwords (local frontend previously accepted 8). |
+| `update-store-access` | PUT `/accounts/{user}/assignments`; `{storeIds,registerIds:[]}` -> AccountView | Platform for target tenant roles 0–3; organization admin for own Manager/Cashier. Existing assignments come back in AccountView. Assignment replacement revokes target sessions; removed store access takes effect immediately. |
 | `/my-stores`, `/select-store`, header Switch store | GET `/context`, GET `/organizations/{org}/stores`; POST `/selected-store` with `{storeId}` | Manager must explicitly select an active assigned store. Selection belongs to server session. 403 select/assignment mismatch; 401 after session revocation. Do not reuse a previously saved local selectedStoreId as authority. |
 | Store overview `/workspace/{store}` and organization store detail | GET `/records/store/{id}`, directory totalCount values and `/organizations/{org}/activity?storeId=...` | Platform/org admins inspect; Manager selected store; cashier own store. Activity separates draft/completed and currencies. No pricing/stock readiness is inferred. |
-| Register directory/detail and `create-register` | GET `/organizations/{org}/stores/{store}/registers`, GET `/records/register/{id}`; POST `/stores/{store}/registers`; RegisterView | Selected-store Manager writes, Platform/org admins inspect, cashier sees only own assigned registers. If create form includes cashierIds, create register first, then PUT register cashiers with a distinct idempotency key. A failed assignment does not undo register creation; show that state and allow retry. |
+| Register directory/detail and `create-register` | GET `/organizations/{org}/stores/{store}/registers`, GET `/records/register/{id}`; POST `/stores/{store}/registers`; RegisterView | Platform manages target store; Owner/Admin manage own stores; selected-store Manager writes; cashier sees only own assigned registers. If create form includes cashierIds, create register first, then PUT register cashiers with a distinct idempotency key. A failed assignment does not undo register creation; show that state and allow retry. |
 | `assign-register-cashiers` | PUT `/stores/{store}/registers/{register}/cashiers`; RegisterCashiersInput | Atomic replacement, multiple cashiers supported. Infer current membership from scoped AccountView.registerIds, never from a single cashier field on RegisterView. Other register memberships remain intact. 400 foreign-store cashier; 403 selection; 409 bounded batch/dependency conflict. |
-| Cashier directory, `create-cashier` | GET `/organizations/{org}/accounts?storeId=...`; POST same path with AccountInput role=3, one storeId and registerIds | Selected-store Manager only for writes. Preserve name separately from username. Cashiers can have many registers in this store. Platform/org admin inspection is read-only. |
-| `assign-cashier-registers` | PUT `/accounts/{cashier}/assignments`; `{storeIds:[store],registerIds:[...]}` | Selected-store Manager. Atomic assignment replacement, revokes sessions. No need to select an exclusive legacy shift/register session for alpha checkout. |
+| Cashier directory, `create-cashier` | GET `/organizations/{org}/accounts?storeId=...`; POST same path with AccountInput role=3, one storeId and registerIds | Platform, own-organization Owner/Admin or selected-store Manager for writes. Preserve name separately from username. Cashiers can have many registers in this store. Organization admins can create/delete eligible cashiers and replace their assignments in their own organization. |
+| `assign-cashier-registers` | PUT `/accounts/{cashier}/assignments`; `{storeIds:[store],registerIds:[...]}` | Platform target cashier, own-organization Owner/Admin or selected-store Manager. Atomic assignment replacement, revokes sessions. No need to select an exclusive legacy shift/register session for alpha checkout. |
 | `delete`, `delete-register`, `delete-cashier` | DELETE `/records/{organization|store|register|user}/{id}` | Same persona ownership as creation. Keep existing frontend confirmation. Dependency conflict is 409; never hide it as successful deletion. Unused account deletion removes auth sessions/assignments explicitly; historical sales/drafts/shifts block it. |
 | Pending/Synced store routes and shared cashier catalog | GET `/organizations/{org}/products?status=pending|synced[&storeId=origin]`; ProductView | Store route supplies storeId to filter origin; cashier shared catalog omits it and fetches both statuses if needed. Product origin does not limit shared organization visibility. Store manager still needs selected-store context. No manual Mark synced action. |
 | Product details `/workspace/{store}/products/{product}` | GET `/products/{id}` | Same shared organization visibility, origin determines deletion rights. Legacy products can have null storeId; show unresolved provenance rather than inventing a store. |
-| `create-product` | POST `/products`; ProductInput without registerId | Selected originating-store Manager. Response always Pending. Category is required backend metadata; map text directly. No price or stock is accepted by this metadata contract. |
+| `create-product` | POST `/products`; ProductInput without registerId | Platform target store, own-organization Owner/Admin or selected originating-store Manager. Response always Pending. Category is required backend metadata; map text directly. No price or stock is accepted by this metadata contract. |
 | `create-cashier-product` | POST `/products`; ProductInput with assigned registerId/storeId and barcode | Cashier quick-add is also Pending. Preserve current cart while this independent request runs. 409 similarProducts must be shown and explicitly confirmed by IDs; exact duplicate names/codes cannot be confirmed away. |
-| `delete-product` | DELETE `/products/{id}` | Selected originating-store Manager, Pending only. References from drafts/completed sales/legacy inventory block with 409; no historical lines are cascaded. |
+| `delete-product` | DELETE `/products/{id}` | Platform target product, own-organization Owner/Admin or selected originating-store Manager, Pending only. References from drafts/completed sales/legacy inventory block with 409; no historical lines are cascaded. |
 | `lookup-catalog-product` / keyboard and camera scanners | GET `/registers/{register}/lookup/{code}` | Assigned cashier register. Use returned product ID, do not replace/reset cart. 404 opens quick-add; 409 means ambiguous existing codes require catalog review. |
 | Initiate checkout / `save-checkout-draft` | Generate UUID, POST `/drafts/{id}/quote`, review totals, then PUT `/drafts/{id}` with DraftInput expectedRevision=0 | Cashier, assigned register. Backend derives identity/store and calculates total. Keep returned revision with draft state; backend already validates allocations. |
 | Autosave / `/cashier/drafts/{draft}` resume | GET `/drafts/{id}`, PUT same with latest expectedRevision | Resume is a read, never implicit completion. Serialize/debounce saves and wait for pending save before completing. Retain current unsaved edits on failure. 409 requires explicit reconciliation, not blind overwrite. |
@@ -47,7 +47,7 @@ All endpoint abbreviations in the table start `/api/v1/alpha`, except explicitly
 2. Extend API role types with PlatformAdmin and map 0/1 -> org-admin, 2 -> store-admin, 3 -> cashier, 4 -> platform-admin. Use name from AccountView and userName -> local username; storeIds/registerIds already match alpha.
 3. Add revision, calculationBasis and paymentStatus to draft state. Adapt completedAt=null (unfinished) to the optional local field if needed. Never accept a client organizationId/cashierId as ownership authority. Use UUID IDs rather than fixture IDs; do not import fixtures as operational sales.
 4. Use backend ProductView and StoreView mappings above. Existing local product category is optional in its validator, but the backend category is required by its established catalog model. Prompt for a category instead of silently assigning business classification.
-5. Preserve the existing persona landing routes and linked inspection pages. Server 403/401 responses are authoritative even if local UI permissions or stale assignments appear to allow an action. Keep organization/store/register inspection read-only for the personas described above.
+5. Preserve the existing persona landing routes and linked inspection pages. Server 403/401 responses are authoritative even if local UI permissions or stale assignments appear to allow an action. Use the explicit role/action matrix below; Platform administrative controls are now enabled while financial inspection stays read-only.
 6. Read totals from backend activity; obtain scoped record counts from directories' totalCount. Do not count only the first page or aggregate draft and completed amounts together.
 7. Do not connect legacy `/carts`, `/sales/.../payments`, tax, inventory, receipts, refunds, customers, shifts or offline replay to the alpha local-completion button.
 
@@ -74,7 +74,7 @@ The executable contract, examples, rounding rule, errors and rollout steps are i
   0–10000 bps; 1800=18%, 125=1.25%. Do not parse taxSettingsNotes. Default new stores
   Off. Omitting the entire group on update preserves current settings.
 - Store list/detail now returns those settings and taxConfigurationRevision.
-  Platform settings are read-only; store-admin/cashier cannot edit them.
+  Platform can configure target-organization tax settings; store-admin/cashier cannot edit them.
 - Add POST `/api/v1/alpha/drafts/{id}/quote` to the authenticated server proxy
   allowlist. It requires the usual Idempotency-Key. QuoteInput is registerId,
   currency, expectedRevision and lines, with no allocation or client tax values.
@@ -100,3 +100,197 @@ The executable contract, examples, rounding rule, errors and rollout steps are i
 - Existing alpha totals migrate unchanged with zero tax, including completed
   sales. No database reset, data import, inventory update, payment processing or
   fiscal receipt behavior is part of this rollout.
+
+## Store location images and Maps link
+
+Backend contracts are implemented; no frontend code was changed in this task.
+The complete endpoint table, JSON/multipart examples, metadata schema, retry
+semantics, validation errors and deployment requirements are in
+[Store location media and Google Maps](ALPHA_API.md#store-location-media-and-google-maps).
+
+- Extend LocationRequest with optional `googleMapsUrl`; extend StoreView with
+  `googleMapsUrl: string | null` and `locationImages: StoreImageView[]`. Render
+  images by `displayOrder`; use stable `id` values for keys and deletion.
+  StoreImageView fields are `id, displayOrder, fileName, contentType, sizeBytes,
+  width, height, createdAt, url`. `url` is a protected relative API URL.
+- Creation remains POST JSON `/api/v1/alpha/organizations/{org}/stores`.
+  First recover a successful store ID (same create key on retry), then POST
+  multipart `/api/v1/alpha/organizations/{org}/stores/{store}/location-images`
+  with repeated `files` parts and a separate upload key. A batch succeeds
+  atomically; a failed batch leaves the created store and existing media intact.
+  Retain input bytes and key for retry; do not recreate the store. Refresh detail
+  after retries; historical upload replay can include subsequently deleted IDs.
+- PUT JSON `/api/v1/alpha/organizations/{org}/stores/{store}/google-maps`
+  accepts `{googleMapsUrl:"https://maps.app.goo.gl/AbC123"}`; null clears it.
+  The existing full store PUT also accepts the link; omitted/null preserves it
+  there, empty string clears it. DELETE
+  `/api/v1/alpha/organizations/{org}/stores/{store}/location-images/{image}`
+  takes no body, uses a separate key and is successful if already absent.
+- All writes require UUID `Idempotency-Key` and server-held bearer session.
+  Platform can edit media across organizations; Owner/Admin can edit their own
+  organization media. Managers/cashiers see media within existing store scopes. GET list/detail
+  includes metadata for all authorized personas. GET
+  `/api/v1/alpha/stores/{store}/location-images/{image}` returns authenticated
+  binary data; proxy it through the server-held bearer session with no-store
+  headers. Do not use public image URLs or put bearer tokens in an `<img>` URL.
+- Limit selection to eight images per store, 1–8 per batch, JPEG/PNG only,
+  5 MiB input per file, 8192 maximum pixels per side, 16 megapixels total;
+  server content validation is authoritative. Stored images are sanitized and
+  may differ from originals. Slots 0–7 remain stable after deletion; new uploads
+  fill vacant slots. No reorder operation is provided.
+- Accept only supported HTTPS Maps links: google.com/maps, www.google.com/maps,
+  maps.google.com, maps.app.goo.gl/token, goo.gl/maps/token (maximum 2048 chars).
+  Tokens are alphanumeric; no credentials, fragments or custom ports. Backend
+  never fetches these links. Open them as links with appropriate external-link
+  handling, rather than treating them as trusted embedded HTML.
+- Handle ProblemDetails 400/401/403/404/409/500 and transport-level 413. A reused
+  key with changed ordered file bytes or scope returns 409. Filename, MIME and
+  boundary do not affect upload identity. Preserve the form on failures and
+  distinguish saved store state from failed upload state. Do not report image
+  upload success based on the earlier store response.
+- Deploy additive migration `20261202155533_AlphaStoreLocationMedia` first.
+  Binary files use transactional database storage through the existing secure
+  connection; budget storage/backups (up to 40 MiB/store), configure proxy request
+  limits for 43 MiB multipart bodies and writable private ASP.NET temp storage.
+  Release builds additionally require a valid protected Six Labors license for
+  ImageSharp. On subsequent explicit authorization, this migration and its pending tax
+  prerequisite were applied to the configured API development database, with
+  no pending migrations afterward. Other environments require separate rollout. Run the
+  disposable-SQL-Server tests before rollout. No product approval,
+  synchronization, checkout or payment integration changes are required.
+
+## PlatformAdmin administration extension
+
+PlatformAdmin (role 4) can now administer target organizations without changing
+its identity or selecting/being assigned a store. This supersedes the earlier
+platform read-only administrative policy. The full current
+[role/action matrix, target rules and examples](ALPHA_API.md#platformadmin-administrative-permissions)
+is authoritative. No frontend source was changed in this backend task.
+
+Enable platform controls for organization create/update, store create/update/
+delete, tax/Maps/image configuration, register create/update/delete, tenant
+account creation/deletion, store/register assignments, product creation, pending
+review approval/rejection and eligible Pending product deletion. Keep existing
+confirmation dialogs and dependency-error presentation. Owner/Admin now also receive register/cashier administration within their own organization, without selected-store context; see the hierarchy extension below.
+
+All paths in this table start `/api/v1/alpha`, except the explicitly fully named
+catalog review paths. Writes use the server-held bearer session and a separate
+UUID Idempotency-Key per logical operation; JSON examples use
+`Content-Type: application/json`. Responses are HTTP 200 envelopes with `data`
+as listed. Existing complete schemas/limits remain in ALPHA_API.md.
+
+| Action / exact method and path | Request body | `data` |
+|---|---|---|
+| POST `/organizations` | `{"name":"Tenant A","currency":"PKR"}` | `{id,name,currency}` |
+| PUT `/organizations/{org}` | `{"name":"Renamed","currency":"PKR"}` | OrganizationView; no currency conversion |
+| POST `/organizations/{org}/stores` | `{"name":"Central","address":"Road","timeZoneId":"Asia/Karachi","isActive":true,"googleMapsUrl":"https://maps.app.goo.gl/AbC123","taxEnabled":true,"taxRateBasisPoints":1800,"taxMode":0}` | Existing StoreView |
+| PUT `/organizations/{org}/stores/{store}` | Complete existing LocationRequest, with optional Maps/tax fields | StoreView |
+| PUT `/organizations/{org}/stores/{store}/google-maps` | `{"googleMapsUrl":"https://www.google.com/maps?q=Karachi"}`; null clears | StoreView |
+| POST `/organizations/{org}/stores/{store}/location-images` | Multipart repeated `files` parts, no manually constructed boundary | StoreImageView[] of newly added images |
+| DELETE `/organizations/{org}/stores/{store}/location-images/{image}` | None | null |
+| POST `/stores/{store}/registers` | `{"name":"Till 1","isActive":true}` | `{id,storeId,name,isActive}` |
+| PUT `/stores/{store}/registers/{register}` | `{"name":"Till 2","isActive":true}` | RegisterView |
+| PUT `/stores/{store}/registers/{register}/cashiers` | `{"cashierIds":["<cashier UUID>"]}` | `{registerId,cashierIds}` |
+| POST `/organizations/{org}/accounts` | `{"name":"Alex","userName":"alex.cashier","password":"<secure 9–128 chars>","role":3,"storeIds":["<store UUID>"],"registerIds":["<register UUID>"]}` | `{id,name,userName,role,isActive,storeIds,registerIds}` |
+| PUT `/accounts/{account}/assignments` | `{"storeIds":["<store UUID>"],"registerIds":["<register UUID>"]}` | AccountView |
+| DELETE `/records/{kind}/{id}` | None; kind=organization/store/register/user | null; dependencies may return 409 |
+| POST `/products` | `{"storeId":"<store UUID>","name":"Cocoa","sku":"COCOA-100","barcode":"1234567890123","category":"Pantry","description":"100 g","confirmedSimilarIds":[]}` | `{id,organizationId,storeId,name,sku,barcode,category,description,syncStatus,createdAt}` |
+| DELETE `/products/{product}` | None | null; Pending only and no blocking dependencies |
+| GET `/api/v1/catalog/review-queue?organizationId={org}` | None; existing pagination | Directory of `{id,name,sku,barcode,price,categoryId,submittedAtLocationId,createdOn}` |
+| POST `/api/v1/catalog/products/{product}/review` | `{"approved":true,"reason":"Verified catalog metadata"}`; false rejects; reason required max 300 | `{id,categoryId,parentProductId,name,sku,barcode,price,minimumAge,isTaxable,isActive,mergedIntoId}` |
+
+The sole added parameter is `organizationId` on the existing review-queue GET:
+required for PlatformAdmin; tenant reviewers retain their previous default and
+cannot use it to inspect another organization. Other endpoint bodies are
+unchanged. No account-update/product-edit endpoint was added. Tenant APIs cannot
+create/promote/manage PlatformAdmin accounts. Platform can create roles 0/1 with
+empty assignment arrays, role 2 with target-organization storeIds and empty
+registerIds, or role 3 with exactly one target-organization store and registers
+belonging to it. Assignment replacement revokes target sessions.
+
+Frontend implementation requirements:
+
+1. Keep the platform session unchanged. Use the organization selected in platform
+   navigation in explicit org routes; use authoritative record IDs for routes
+   that derive target scope. Do not overwrite session claims, impersonate a
+   tenant user, or call selected-store on behalf of PlatformAdmin.
+2. Extend platform organization/store detail navigation with creation/edit,
+   account, register, image and tax controls. Use scoped directory endpoints to
+   load options; never mix stores/accounts/registers from different tenants.
+   Register creation followed by cashier assignment uses separate keys and
+   handles assignment failure independently.
+3. Add platform account creation role choices 0–3 and existing assignment/deletion
+   controls. No role-4 option, role promotion, self-deletion, password inspection,
+   credential reset or invented name/status-edit API. Preserve 409 safeguards
+   for historical dependencies and session revocation behavior.
+4. Add target-store product creation with existing similar-name confirmation.
+   Omit registerId for platform creation; if supplied, it must belong to storeId.
+   Confirmation IDs must come from that target organization's conflict response.
+   Preserve SKU/name uniqueness failures. New products always remain Pending.
+5. Add review navigation scoped by organizationId, with approve/reject and a
+   reason input. Review queue uses createdOn; alpha products use createdAt.
+   Successful review does **not** mean Synced. Refresh the queue and alpha
+   catalog; show no Mark Synced control. Eligible Pending deletion is allowed
+   across target stores but remains blocked for Synced/dependent products.
+6. Preserve existing image flow: create store first, then multipart batch with
+   another key; authenticated image GET is
+   `/api/v1/alpha/stores/{store}/location-images/{image}`. Keep eight-image,
+   5 MiB/file JPEG/PNG limits, private proxy/no-store and object-URL cleanup.
+   Mismatched existing image/store on deletion now returns 404; genuinely absent
+   image deletion remains successful. Tax quote-review safeguards remain intact.
+7. Preserve idempotency keys across ambiguous retries. Changed target scope or
+   payload with the same operation/key is 409, including platform requests.
+   Display ProblemDetails and validation errors without discarding form input.
+   A replay is a historical snapshot; refresh current records after success.
+8. Keep cashier checkout, quote/save/complete, cashier register lookup/selection,
+   financial-record writes/deletion, payments/replay, stock adjustments, merges,
+   unsupported product editing and synchronization controls unavailable to
+   PlatformAdmin. Financial/history inspection stays read-only. Extend the
+   server proxy allowlist only for the exact authorized routes/methods above.
+
+No new database migration/configuration is needed for this permission extension.
+The earlier alpha/tax/media migrations and ImageSharp Release license remain
+prerequisites. No production migrations, resets or deployments were performed by
+this extension. The existing locally running backend needs a normal restart to
+load the newly built assembly before frontend verification.
+
+
+## Owner/Admin hierarchy and persistent review state (2026-12-03)
+
+Enable own-organization controls for organization name editing; store
+creation/editing/deletion and tax/Maps/images; register creation/editing/deletion;
+Manager/Cashier creation, assignment replacement and eligible account deletion;
+register cashier memberships; catalog creation, review and eligible Pending
+product deletion. Use the [complete role/action matrix and exact route/body/result
+examples](ALPHA_API.md#organization-administration-hierarchy-and-review-status-2026-12-03).
+No frontend code was modified.
+
+Creation/editing pages can target either of an organization's stores without
+calling selected-store or assigning the organization admin to those stores.
+Load scoped store/register/account directories for assignment selectors. For a
+cashier require exactly one store; restrict register choices to that store.
+Moving stores replaces the whole store/register set atomically. Manager forms
+permit multiple stores and no registers. Role pickers for Owner/Admin show only
+Manager (2) and Cashier (3); never expose promotion or management of roles 0/1/4.
+Retain dependency confirmation/errors, session-revocation notices, and self
+account protection. Organization deletion/creation stays platform-only.
+
+Display separate review and synchronization badges from ProductView.reviewStatus
+and ProductView.syncStatus. reviewStatus is exactly pending/approved/rejected/
+not-required; not-required includes never-reviewed historical records and admin
+creations and must not be displayed as approved. Lists, detail and assigned
+cashier lookup all return it. On review success refetch alpha detail/list: the
+existing review response remains legacy ProductResponse. Queue absence must
+never imply approval. Rejection hides the product from available cashier lookup,
+while administrative list/detail retain its rejected status. Synced protection
+and the ban on manual synchronization remain unchanged.
+
+Keep cashier quote, save, and explicit completion controls restricted to the
+owning authorized cashier. Administrative hierarchy grants no financial or
+inventory mutation rights, completed-sale editing/deletion, unsupported product
+editing/merge, offline replay, payment processing or cashier impersonation.
+Do not derive permissions by changing bearer claims. Keep no-store media access,
+multipart limits, complete store PUT semantics, tax revision and cashier review
+safeguards. A reused key with changed scope/payload returns 409; revoked sessions
+cannot replay writes. See ALPHA_VALIDATION.md for actual tests/builds and pending
+SQL Server/Release-license/deployment prerequisites.

@@ -164,7 +164,6 @@ public partial class AlphaWorkflowTests
     }
 
     [Theory]
-    [InlineData(UserRole.PlatformAdmin)]
     [InlineData(UserRole.Manager)]
     [InlineData(UserRole.Cashier)]
     public async Task OnlyOwnOrganizationAdminsMayConfigureTax(UserRole role)

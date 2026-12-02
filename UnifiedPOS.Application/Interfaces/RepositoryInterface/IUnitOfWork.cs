@@ -2,6 +2,7 @@ namespace UnifiedPOS.Application.Interfaces.RepositoryInterface
 {
     public interface IUnitOfWork
     {
+        IStoreImageStorage StoreImageStorage { get; }
         IAlphaRepository AlphaRepository { get; }
         IOrganizationRepository OrganizationRepository { get; }
         IUserRepository UserRepository { get; }

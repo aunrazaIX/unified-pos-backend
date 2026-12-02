@@ -3,38 +3,53 @@ using UnifiedPOS.Application.Common;
 using UnifiedPOS.Application.Interfaces.HelperInterface;
 using UnifiedPOS.Application.Interfaces.RepositoryInterface;
 using UnifiedPOS.Domain.Entities;
+using UnifiedPOS.Domain.Enums;
 using static UnifiedPOS.Application.DTOs.CatalogDTO;
 
 namespace UnifiedPOS.Application.Services
 {
     public class CatalogService(IUnitOfWork uow, IRequestContext request) : ServiceBase(uow, request), ICatalogService
     {
-        public async Task<ResponseMessage> GetReviewQueueAsync(Pagination page, CancellationToken ct)
+        public async Task<ResponseMessage> GetReviewQueueAsync(Pagination page, CancellationToken ct, Guid? organizationId = null)
         {
-            RequireManager();
-            var user = await uow.UserRepository.FindUserAsync(x => x.Id == ActorId && x.OrganizationId == OrgId, ct) ?? throw PosException.Forbidden();
+            var platform = request.Role == UserRole.PlatformAdmin;
+            if (!platform) RequireManager();
+            var targetOrganizationId = organizationId ?? (platform ? throw PosException.Invalid("organizationId is required for platform review queues.") : OrgId);
+            if (!platform && targetOrganizationId != OrgId) throw PosException.Forbidden();
+            if (!await uow.AlphaRepository.AnyAsync<Organization>(x => x.Id == targetOrganizationId, ct)) throw PosException.Missing();
+            var user = await uow.UserRepository.FindUserAsync(x => x.Id == ActorId && x.OrganizationId == OrgId && x.IsActive && x.Role == request.Role, ct) ?? throw PosException.Forbidden();
+            var session = await uow.UserRepository.FindSessionAsync(x => x.Id == request.SessionId && x.UserId == ActorId && !x.Revoked && x.ExpiresOn > DateTime.UtcNow, ct, false)
+                ?? throw new PosException(401, "Session expired or revoked.");
             var locations = user.Locations.Select(x => x.LocationId).ToArray();
             if (request.Role == UnifiedPOS.Domain.Enums.UserRole.Manager)
             {
-                var session = await uow.UserRepository.FindSessionAsync(x => x.Id == request.SessionId && x.UserId == ActorId && !x.Revoked && x.ExpiresOn > DateTime.UtcNow, ct, false);
-                if (session?.SelectedStoreId is not Guid selected) throw PosException.Forbidden();
-                await LocationAsync(selected, ct);
+                if (session.SelectedStoreId is not Guid selected) throw PosException.Forbidden();
+                if (!(await LocationAsync(selected, ct)).IsActive) throw PosException.Forbidden();
                 locations = [selected];
             }
-            var all = request.Role is UnifiedPOS.Domain.Enums.UserRole.Owner or UnifiedPOS.Domain.Enums.UserRole.Admin;
-            return ResponseMessage.Ok(await uow.CatalogRepository.PageProductsAsync(x => x.OrganizationId == OrgId && x.PendingReview && (all || (x.SubmittedAtLocationId.HasValue && locations.Contains(x.SubmittedAtLocationId.Value))),
-                x => new { x.Id, x.Name, x.Sku, x.Barcode, x.Price, x.CategoryId, x.SubmittedAtLocationId, x.CreatedOn }, page, ct));
+            var all = platform || request.Role is UserRole.Owner or UserRole.Admin;
+            return ResponseMessage.Ok(await uow.CatalogRepository.PageProductsAsync(x => x.OrganizationId == targetOrganizationId && x.PendingReview && (all || (x.SubmittedAtLocationId.HasValue && locations.Contains(x.SubmittedAtLocationId.Value))),
+                x => new ReviewQueueItem(x.Id, x.Name, x.Sku, x.Barcode, x.Price, x.CategoryId, x.SubmittedAtLocationId, x.CreatedOn), page, ct));
         }
-        public Task<ResponseMessage> ReviewProductAsync(Guid id, ReviewRequest model, string key, CancellationToken ct) => MutateAsync("Product.Review", key, new { id, model }, async () =>
+        public Task<ResponseMessage> ReviewProductAsync(Guid id, ReviewRequest model, string key, CancellationToken ct) => MutateAsync(request.Role == UserRole.PlatformAdmin ? "Alpha.Product.Review" : "Product.Review", key, new { id, model }, async () =>
         {
-            RequireManager();
+            var platform = request.Role == UserRole.PlatformAdmin;
+            if (!platform) RequireManager();
             if (string.IsNullOrWhiteSpace(model.Reason)) throw PosException.Invalid("Review reason is required.");
-            var product = await ProductAsync(id, ct);
+            var product = platform
+                ? await uow.CatalogRepository.FindProductAsync(x => x.Id == id, ct) ?? throw PosException.Missing()
+                : await ProductAsync(id, ct);
             if (!product.PendingReview) throw PosException.Conflict("Product is not pending review.");
-            if (product.SubmittedAtLocationId.HasValue) await LocationAsync(product.SubmittedAtLocationId.Value, ct);
+            if (product.SubmittedAtLocationId.HasValue)
+            {
+                if (!await uow.AlphaRepository.AnyAsync<Location>(x => x.Id == product.SubmittedAtLocationId && x.OrganizationId == product.OrganizationId, ct))
+                    throw PosException.Invalid("Product origin does not belong to its organization.");
+                if (!platform && !(await LocationAsync(product.SubmittedAtLocationId.Value, ct)).IsActive && request.Role == UserRole.Manager) throw PosException.Forbidden();
+            }
             product.PendingReview = false; product.IsActive = model.Approved;
             product.ReviewedBy = ActorId; product.ReviewedOn = DateTime.UtcNow; product.ReviewReason = model.Reason.Trim();
-            Audit(model.Approved ? "Product.Approved" : "Product.Rejected", id, product.SubmittedAtLocationId, model.Reason.Trim());
+            uow.AuditRepository.AddAuditEvent(new AuditEvent { OrganizationId = product.OrganizationId, LocationId = product.SubmittedAtLocationId,
+                ActorId = ActorId, Action = model.Approved ? "Product.Approved" : "Product.Rejected", EntityId = id, Reason = model.Reason.Trim() });
             return Map(product);
         }, ct);
         public Task<ResponseMessage> AddCategoryAsync(CategoryRequest model, string key, CancellationToken ct) => MutateAsync("Category.Create", key, model, () =>

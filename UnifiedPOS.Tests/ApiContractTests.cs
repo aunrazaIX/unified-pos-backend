@@ -17,10 +17,10 @@ public class ApiContractTests
     [Theory]
     [InlineData(nameof(CatalogController.ReviewQueue))]
     [InlineData(nameof(CatalogController.Review))]
-    public void CatalogReviewRequiresManagerRole(string method)
+    public void CatalogReviewAllowsManagersAndPlatformButNotCashiers(string method)
     {
         var authorization = typeof(CatalogController).GetMethod(method)!.GetCustomAttribute<AuthorizeAttribute>();
-        Assert.Equal(Roles.Managers, authorization?.Roles);
+        Assert.Equal(Roles.CatalogReviewers, authorization?.Roles);
         Assert.DoesNotContain("Cashier", authorization!.Roles!);
     }
 

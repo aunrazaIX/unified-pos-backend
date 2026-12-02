@@ -6,6 +6,7 @@ namespace UnifiedPOS.Application.DTOs
     {
         public class LocationRequest
         {
+            [StringLength(2048)] public string? GoogleMapsUrl { get; set; }
             [StringLength(100)] public string City { get; set; } = "";
             [StringLength(100)] public string Region { get; set; } = "";
             [StringLength(30)] public string PostalCode { get; set; } = "";

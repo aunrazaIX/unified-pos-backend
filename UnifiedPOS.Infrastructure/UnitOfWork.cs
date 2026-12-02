@@ -9,6 +9,9 @@ namespace UnifiedPOS.Infrastructure
 {
     public class UnitOfWork(POSContext context) : IUnitOfWork
     {
+        private IStoreImageStorage? _storeImageStorage;
+        public IStoreImageStorage StoreImageStorage => _storeImageStorage ??= new Storage.DatabaseStoreImageStorage(context);
+
         private IAlphaRepository? _alphaRepository;
         public IAlphaRepository AlphaRepository => _alphaRepository ??= new AlphaRepository(context);
 
