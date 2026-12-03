@@ -1,5 +1,8 @@
 # Frontend alpha integration handover
 
+PlatformAdmin organization deletion (`DELETE /api/v1/alpha/records/organization/{id}`) permanently removes the organization and all its tenant records, including completed sales/checkouts, refunds, stock, users, sessions, assignments, store image files, audits, operations, and outbox messages. The cleanup is atomic and supports idempotent retries. Organizations containing PlatformAdmin accounts return 409. A deletion audit is retained in the acting platform administrator’s organization. Store/register/user/product deletion dependency restrictions remain unchanged.
+
+
 The backend implementation is ready for integration testing, not a claim that the current frontend is connected. No frontend source or local fixtures were changed. Read `ALPHA_API.md` for exact request/response validation and `ALPHA_API_AUDIT.md` for rollout and intentional authorization changes.
 
 ## Sources inspected

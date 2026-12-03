@@ -362,4 +362,6 @@ MigrationBackup/
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
 
-# Local development credentials
+# Application settings are versioned; supply credentials through secret providers.
+!appsettings.json
+!appsettings.*.json

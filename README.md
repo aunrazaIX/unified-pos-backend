@@ -91,3 +91,7 @@ Restore currently reports NU1902/NU1903 for transitive `System.Security.Cryptogr
 Password creation and bootstrap use the shared `PasswordPolicy` (9–128 characters) in every environment. `AllowDevelopmentShortPassword` remains accepted for configuration compatibility but no longer changes validation. Production bootstrap still requires explicit `Enabled` and `AllowProduction`; it never resets existing accounts.
 
 The PlatformAdmin default is used only when creating a missing account. Bootstrap never resets an existing password on startup. Production still requires `Bootstrap:Enabled=true` and `Bootstrap:AllowProduction=true`; enable only for the controlled seed run.
+
+### Database settings
+
+`UnifiedPOS.API/appsettings.json` contains the default SQL Server host, database, and connection options and is versioned in Git. Never put credentials in tracked appsettings files. For local SQL authentication, store `DatabaseCredentials:UserId` and `DatabaseCredentials:Password` in .NET User Secrets (`UnifiedPOS.API`). Infrastructure combines these credentials with the configured connection string. Existing complete `ConnectionStrings:POSConnection` overrides, including `ConnectionStrings__POSConnection` in deployment environments, remain supported. User Secrets override appsettings, so remove an old `ConnectionStrings:POSConnection` secret when switching to the appsettings default.

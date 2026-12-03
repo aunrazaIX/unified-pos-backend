@@ -1,5 +1,8 @@
 # Alpha API contract
 
+PlatformAdmin organization deletion (`DELETE /api/v1/alpha/records/organization/{id}`) permanently removes the organization and all its tenant records, including completed sales/checkouts, refunds, stock, users, sessions, assignments, store image files, audits, operations, and outbox messages. The cleanup is atomic and supports idempotent retries. Organizations containing PlatformAdmin accounts return 409. A deletion audit is retained in the acting platform administrator’s organization. Store/register/user/product deletion dependency restrictions remain unchanged.
+
+
 All paths below start with `/api/v1/alpha`. Existing password authentication remains `/api/v1/auth/login`, `/refresh`, `/logout`. Use HTTPS and `Authorization: Bearer <accessToken>`. The existing frontend server proxy can keep tokens in HttpOnly secure cookies; never put them in browser storage. API responses use `Cache-Control: no-store, private`.
 
 Success is HTTP 200 with `{ "success": true, "data": ..., "message": "" }`. Directory data is `{ "items": [], "totalCount": 0, "currentPage": 1, "pageSize": 25 }`. `currentPage` is 1–1,000,000, `pageSize` 1–100, `searchString` at most 100 characters. Organization/store/account/register/product directories support search. Draft history is paginated, status-separated and optionally filtered by store; no unsupported draft search is implied.

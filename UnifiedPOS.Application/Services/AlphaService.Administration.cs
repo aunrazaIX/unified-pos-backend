@@ -261,7 +261,12 @@ public sealed partial class AlphaService
                 await ActorAsync(ct);
                 if (!Platform) throw PosException.Forbidden();
                 entity = await Repository.FindAsync<Organization>(x => x.Id == id, ct) ?? throw PosException.Missing();
-                break;
+                if (await Repository.AnyAsync<User>(x => x.OrganizationId == id && x.Role == UserRole.PlatformAdmin, ct))
+                    throw PosException.Conflict("Organizations containing platform administrators cannot be deleted.");
+                await Repository.DeleteOrganizationDependentsAsync(id, ct);
+                Repository.Remove(entity);
+                AuditOrganization(OrgId, "Alpha.Organization.Deleted", id);
+                return null;
             case "store":
                 var store = await Repository.FindAsync<Location>(x => x.Id == id, ct) ?? throw PosException.Missing();
                 await StoreMediaAdminAsync(store.OrganizationId, id, ct);

@@ -19,5 +19,6 @@ public interface IAlphaRepository
     Task<List<ActivityView>> ActivityAsync(Expression<Func<CheckoutDraft, bool>> filter, CancellationToken ct);
     Task<List<User>> RegisterCashiersAsync(Guid storeId, Guid registerId, Guid[] ids, CancellationToken ct);
     Task<List<Session>> ActiveSessionsAsync(Guid[] userIds, CancellationToken ct);
+    Task DeleteOrganizationDependentsAsync(Guid organizationId, CancellationToken ct);
     Task<bool> HasDependenciesAsync(string kind, Guid id, CancellationToken ct);
 }
