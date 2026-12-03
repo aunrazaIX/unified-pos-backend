@@ -4,6 +4,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <UserSecretsId>UnifiedPOS-API-Development</UserSecretsId>
+    <DefaultItemExcludes>$(DefaultItemExcludes);UploadAttachments/**;UploadAttachments.transactions/**</DefaultItemExcludes>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../UnifiedPOS.Application/UnifiedPOS.Application.csproj" />

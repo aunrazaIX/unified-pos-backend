@@ -365,3 +365,7 @@ FodyWeavers.xsd
 # Application settings are versioned; supply credentials through secret providers.
 !appsettings.json
 !appsettings.*.json
+
+# Runtime image uploads and transaction staging are not deployment content.
+UploadAttachments/
+UploadAttachments.transactions/

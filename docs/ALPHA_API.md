@@ -355,9 +355,10 @@ available slots in ascending order. There is no image reorder endpoint.
    does not accept image bytes or external image URLs.
 3. Fetch store detail after success/retry to obtain the current complete set.
 
-A batch is atomic: every file must validate, and metadata, binary files, audit
-and idempotency response commit in the same serializable transaction. Validation,
-stream, storage or database failure cannot commit a partial batch. Store creation
+A batch validates every file before writing. Metadata, file markers, audit and
+idempotency responses commit in the same serializable database transaction.
+Disk writes are prepared before commit and compensated on handled failures;
+filesystem changes are not part of SQL Server's transaction. Store creation
 and upload are separate transactions: failed upload leaves the successfully
 created store and any previously saved images/link intact. Display creation and
 upload results separately; do not report successful image upload from store
@@ -432,28 +433,46 @@ adds nullable `Location.GoogleMapsUrl` and new `StoreLocationImage` and
 `StoreImageFile` tables. Existing records are preserved. Down refuses to discard
 existing Maps links or images; prefer forward repair.
 
-`IStoreImageStorage` is implemented by `DatabaseStoreImageStorage` through the
-Unit of Work. Files are binary `varbinary(max)` values in a separate file table,
-not JSON fields. This transactional provider deliberately avoids a filesystem or
-object-store dual-write window, orphan cleanup races, shared mounts and public
-storage ACLs. List/detail queries project metadata without loading file bytes.
-No upload path, bucket, base64 setting or additional storage secret is needed;
-use the existing secure `ConnectionStrings__POSConnection`. All instances must
-use the same database. Budget database/transaction-log/backup capacity for up to
-40 MiB per store plus overhead, restrict direct table access, and include both
-new tables in backup/restore and retention operations. A future external-storage
-provider must preserve the atomic publication/deletion/idempotency contract;
-replacing this provider with immediate filesystem writes is unsafe.
+Production dependency injection uses `LocalStoreImageStorage`. Like the health
+portal's attachment flow, new files use GUID filenames in `UploadAttachments`.
+`StoreImages:RootPath` in appsettings.json configures the physical directory;
+relative paths resolve against the application's working directory. An absolute
+path outside the deployment directory is recommended on IIS so redeployment
+cannot remove uploads. `StoreImageFile.Contents` is empty for new disk-backed
+images; existing non-empty database images remain readable and deletable without
+a data migration. Metadata lists never load file bytes. No schema change is needed.
 
-The new ImageSharp 3.2.0 dependency is needed for maintained, cross-platform
-image decoding and sanitization rather than signature-only checks. Its package
-requires a valid Six Labors license for Release builds. Obtain the appropriate
-license (including community eligibility review where applicable), supply
-`SixLaborsLicenseKey` or `SixLaborsLicenseFile` through protected build
-configuration, and never commit a license secret. Assembly-scoped licenses must
-cover `UnifiedPOS.Infrastructure` (and any test assembly using ImageSharp).
-Without this configuration, Debug emits warnings and Release is blocked by the
-package. Do not suppress the check. See https://sixlabors.com/pricing/.
+The upload response retains `fileName` and the existing authenticated `url`.
+For direct IIS access, create an `UploadAttachments` virtual directory pointing
+to the configured physical folder and use `/UploadAttachments/{fileName}` for new
+uploads. This direct URL is public if anonymous access is enabled; existing API
+URLs continue enforcing tenant/store authorization. Legacy database images are
+available through the API until explicitly migrated. Application static-file
+middleware is not enabled. Disable directory browsing and script execution for
+the virtual directory, and allow only JPEG/PNG static content.
+
+The application pool needs Modify permission on the upload directory and the
+sibling `<RootPath>.transactions` staging directory. Do not expose staging through
+IIS. New writes use temporary files and non-overwriting renames. Failed operations
+remove newly published files; deletions are moved into staging and restored on
+rollback. After commit, staged deletions are removed; failed staging cleanup is
+logged. Organization deletion stages only that organization's local images.
+
+Filesystem and SQL commits cannot be atomic across a process/machine crash. If
+the process stops during a mutation, reconcile GUID files and staging backups
+against committed metadata before deleting anything. A `.deleted` backup name
+includes the original filename: restore it if its database marker still exists,
+otherwise remove it. A published GUID file with no committed metadata is an
+orphan. Do not automatically delete recent unreferenced files during live writes.
+All API instances must share the same upload/staging storage and database.
+Back up the files and database consistently; allow up to 40 MiB of images per
+store plus temporary space. Runtime upload folders are excluded from Git/publish.
+
+Image decoding and sanitization use SkiaSharp, with native runtime assets for
+Windows (including IIS), macOS, and Linux. Publish the complete output directory,
+including native assets; copying only managed DLLs is insufficient. No Six Labors
+license is required. JPEG/PNG uploads are decoded and re-encoded to strip metadata
+and trailing payloads, with dimension, pixel, frame, and file-size limits enforced.
 
 Configure reverse proxy/IIS request limits to allow at least 45,088,768 bytes if
 supporting a full batch (IIS `maxAllowedContentLength` and ingress equivalents);
@@ -663,7 +682,7 @@ not bypassed for role 4.
 
 This permission extension needs **no new database migration or configuration**.
 Existing alpha/tax/store-media migrations must already be installed. The
-ImageSharp Release-license, private image access and storage/proxy requirements
+image runtime assets, image access and storage/proxy requirements
 above still apply. No production migrations, data resets or service deployment
 are performed as part of this extension. Deploy the tested backend normally;
 then update frontend role guards, navigation and exact API proxy allowlists.

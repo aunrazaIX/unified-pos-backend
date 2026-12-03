@@ -4,6 +4,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using UnifiedPOS.Application.Interfaces.RepositoryInterface;
 using UnifiedPOS.Infrastructure.Databases;
+using UnifiedPOS.Infrastructure.Storage;
 
 namespace UnifiedPOS.Infrastructure
 {
@@ -28,6 +29,11 @@ namespace UnifiedPOS.Infrastructure
             }
             connectionString = sqlConnection.ConnectionString;
             services.AddDbContext<POSContext>(options => options.UseSqlServer(connectionString, sql => sql.EnableRetryOnFailure()));
+            services.AddOptions<StoreImageStorageOptions>().Bind(configuration.GetSection(StoreImageStorageOptions.SectionName))
+                .ValidateDataAnnotations()
+                .Validate(options => !string.IsNullOrWhiteSpace(options.RootPath), "StoreImages:RootPath is required.")
+                .ValidateOnStart();
+            services.AddScoped<LocalStoreImageStorage>();
             services.AddScoped<IUnitOfWork, UnitOfWork>();
             return services;
         }

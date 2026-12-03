@@ -1,8 +1,6 @@
 using Microsoft.EntityFrameworkCore;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.Formats;
-using SixLabors.ImageSharp.Formats.Jpeg;
-using SixLabors.ImageSharp.Formats.Png;
+using System.Buffers.Binary;
+using SkiaSharp;
 using UnifiedPOS.Application.Common;
 using UnifiedPOS.Application.Interfaces.RepositoryInterface;
 using UnifiedPOS.Domain.Entities;
@@ -26,27 +24,54 @@ public sealed class DatabaseStoreImageStorage(POSContext context) : IStoreImageS
         }
         if (input.Length == 0) throw PosException.Invalid("Image files must not be empty.");
         input.Position = 0;
-        try
+        ct.ThrowIfCancellationRequested();
+        var bytes = input.ToArray();
+        using var data = SKData.CreateCopy(bytes);
+        using var codec = SKCodec.Create(data);
+        if (codec is null) throw PosException.Invalid("Invalid image contents.");
+        var format = codec.EncodedFormat;
+        if (format is not (SKEncodedImageFormat.Jpeg or SKEncodedImageFormat.Png))
+            throw PosException.Invalid("Only JPEG and PNG images are supported.");
+        // Skia may decode only the first frame of APNG; inspect its animation chunk explicitly.
+        if (format == SKEncodedImageFormat.Png) RejectAnimatedPng(bytes);
+        var info = codec.Info;
+        if (info.Width <= 0 || info.Height <= 0 ||
+            info.Width > StoreMediaPolicy.MaximumDimension || info.Height > StoreMediaPolicy.MaximumDimension ||
+            (long)info.Width * info.Height > StoreMediaPolicy.MaximumPixels)
+            throw PosException.Invalid("Images must be at most 8192 pixels per side and 16 megapixels.");
+        if (codec.FrameCount > 1) throw PosException.Invalid("Animated images are not supported.");
+        using var bitmap = new SKBitmap(new SKImageInfo(info.Width, info.Height, SKColorType.Rgba8888, SKAlphaType.Premul));
+        if (codec.GetPixels(bitmap.Info, bitmap.GetPixels()) != SKCodecResult.Success)
+            throw PosException.Invalid("Invalid or truncated image contents.");
+        ct.ThrowIfCancellationRequested();
+        // Encode only decoded pixels so uploaded metadata and trailing payloads are never served.
+        using var image = SKImage.FromBitmap(bitmap);
+        using var output = image.Encode(format, 90);
+        if (output is null) throw PosException.Invalid("Image could not be processed.");
+        if (output.Size > StoreMediaPolicy.MaximumFileBytes)
+            throw PosException.Invalid("Processed image exceeds the 5 MiB storage limit.");
+        ct.ThrowIfCancellationRequested();
+        return new(output.ToArray(), format == SKEncodedImageFormat.Jpeg ? "image/jpeg" : "image/png",
+            format == SKEncodedImageFormat.Jpeg ? ".jpg" : ".png", info.Width, info.Height,
+            Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)));
+    }
+
+    private static void RejectAnimatedPng(ReadOnlySpan<byte> contents)
+    {
+        const int signatureBytes = 8;
+        const int chunkOverheadBytes = 12;
+        var offset = signatureBytes;
+        while (contents.Length - offset >= chunkOverheadBytes)
         {
-            var options = new DecoderOptions { SkipMetadata = true, MaxFrames = 2 };
-            var info = await Image.IdentifyAsync(options, input, ct);
-            var format = info.Metadata.DecodedImageFormat?.Name;
-            if (format is not ("JPEG" or "PNG")) throw PosException.Invalid("Only JPEG and PNG images are supported.");
-            if (info.Width > StoreMediaPolicy.MaximumDimension || info.Height > StoreMediaPolicy.MaximumDimension ||
-                (long)info.Width * info.Height > StoreMediaPolicy.MaximumPixels)
-                throw PosException.Invalid("Images must be at most 8192 pixels per side and 16 megapixels.");
-            input.Position = 0;
-            using var image = await Image.LoadAsync(options, input, ct);
-            if (image.Frames.Count != 1) throw PosException.Invalid("Animated images are not supported.");
-            // Re-encode decoded pixels: never serve untrusted trailing payloads or EXIF/GPS metadata.
-            using var output = new MemoryStream();
-            IImageEncoder encoder = format == "JPEG" ? new JpegEncoder { Quality = 90, SkipMetadata = true } : new PngEncoder { SkipMetadata = true };
-            await image.SaveAsync(output, encoder, ct);
-            if (output.Length > StoreMediaPolicy.MaximumFileBytes) throw PosException.Invalid("Processed image exceeds the 5 MiB storage limit.");
-            return new(output.ToArray(), format == "JPEG" ? "image/jpeg" : "image/png", format == "JPEG" ? ".jpg" : ".png", image.Width, image.Height, Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(input.ToArray())));
+            var length = BinaryPrimitives.ReadUInt32BigEndian(contents.Slice(offset, 4));
+            if (length > contents.Length - offset - chunkOverheadBytes)
+                throw PosException.Invalid("Invalid or truncated image contents.");
+            var type = contents.Slice(offset + 4, 4);
+            if (type.SequenceEqual("acTL"u8)) throw PosException.Invalid("Animated images are not supported.");
+            if (type.SequenceEqual("IEND"u8)) return;
+            offset += (int)length + chunkOverheadBytes;
         }
-        catch (UnknownImageFormatException) { throw PosException.Invalid("Invalid image contents."); }
-        catch (InvalidImageContentException) { throw PosException.Invalid("Invalid or truncated image contents."); }
+        throw PosException.Invalid("Invalid or truncated image contents.");
     }
 
     public void Add(Guid imageId, byte[] contents) => context.Add(new StoreImageFile { Id = imageId, Contents = contents });

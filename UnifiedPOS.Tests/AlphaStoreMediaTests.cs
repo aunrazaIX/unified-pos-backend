@@ -1,7 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.PixelFormats;
+using SkiaSharp;
 using UnifiedPOS.Application.Common;
 using UnifiedPOS.Domain.Entities;
 using UnifiedPOS.Domain.Enums;
@@ -18,8 +17,15 @@ public partial class AlphaWorkflowTests
 
     private static byte[] Png()
     {
-        using var image = new Image<Rgba32>(2, 3);
-        using var stream = new MemoryStream(); image.SaveAsPng(stream); return stream.ToArray();
+        return EncodedImage(2, 3, SKEncodedImageFormat.Png);
+    }
+    private static byte[] EncodedImage(int width, int height, SKEncodedImageFormat format)
+    {
+        using var bitmap = new SKBitmap(width, height);
+        bitmap.Erase(SKColors.Transparent);
+        using var image = SKImage.FromBitmap(bitmap);
+        using var data = image.Encode(format, 90);
+        return data.ToArray();
     }
     private static ImageUpload Upload(byte[]? bytes = null) => new(new MemoryStream(bytes ?? Png()));
 
@@ -136,21 +142,31 @@ public partial class AlphaWorkflowTests
     {
         using var f = await Fixture.Create();
         var storage = f.UnitOfWork.StoreImageStorage;
-        using var jpeg = new MemoryStream();
-        using (var image = new Image<Rgba32>(3, 2)) image.SaveAsJpeg(jpeg);
-        jpeg.Position = 0;
+        using var jpeg = new MemoryStream(EncodedImage(3, 2, SKEncodedImageFormat.Jpeg));
         Assert.Equal("image/jpeg", (await storage.ValidateAsync(jpeg, default)).ContentType);
-        using var gif = new MemoryStream();
-        using (var image = new Image<Rgba32>(3, 2)) image.SaveAsGif(gif);
-        await Assert.ThrowsAsync<PosException>(() => storage.ValidateAsync(new MemoryStream(gif.ToArray()), default));
+        var gif = Convert.FromBase64String("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7");
+        await Assert.ThrowsAsync<PosException>(() => storage.ValidateAsync(new MemoryStream(gif), default));
         await Assert.ThrowsAsync<PosException>(() => storage.ValidateAsync(new MemoryStream(Png()[..24]), default));
-        using var large = new MemoryStream();
-        using (var image = new Image<Rgba32>(8193, 1)) image.SaveAsPng(large);
-        await Assert.ThrowsAsync<PosException>(() => storage.ValidateAsync(new MemoryStream(large.ToArray()), default));
+        await Assert.ThrowsAsync<PosException>(() => storage.ValidateAsync(new MemoryStream(EncodedImage(8193, 1, SKEncodedImageFormat.Png)), default));
         var payload = Png().Concat(System.Text.Encoding.UTF8.GetBytes("<script>untrusted</script>")).ToArray();
         var clean = await storage.ValidateAsync(new MemoryStream(payload), default);
         Assert.DoesNotContain("<script>", System.Text.Encoding.UTF8.GetString(clean.Contents));
         Assert.Equal(2, clean.Width); Assert.Equal(3, clean.Height);
+    }
+
+    [Fact]
+    public async Task ImageDecoderRejectsAnimatedPngAndHonorsCancellation()
+    {
+        using var f = await Fixture.Create();
+        var storage = f.UnitOfWork.StoreImageStorage;
+        var png = Png();
+        // APNG control chunk: two frames and an unlimited play count.
+        byte[] animation = [0, 0, 0, 8, 97, 99, 84, 76, 0, 0, 0, 2, 0, 0, 0, 0, 243, 141, 147, 112];
+        var animated = png[..33].Concat(animation).Concat(png[33..]).ToArray();
+        await Assert.ThrowsAsync<PosException>(() => storage.ValidateAsync(new MemoryStream(animated), default));
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => storage.ValidateAsync(new MemoryStream(png), cancellation.Token));
     }
 
     [Fact]

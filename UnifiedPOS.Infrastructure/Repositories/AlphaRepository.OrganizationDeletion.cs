@@ -9,6 +9,7 @@ public sealed partial class AlphaRepository
     // permits completed historical records to be purged without weakening normal immutability guards.
     public async Task DeleteOrganizationDependentsAsync(Guid organizationId, CancellationToken ct)
     {
+        if (fileStorage != null) await fileStorage.StageOrganizationDeletionAsync(organizationId, ct);
         var stores = context.Set<Location>().Where(x => x.OrganizationId == organizationId).Select(x => x.Id);
         var registers = context.Set<Register>().Where(x => stores.Contains(x.LocationId)).Select(x => x.Id);
         var users = context.Set<User>().Where(x => x.OrganizationId == organizationId).Select(x => x.Id);

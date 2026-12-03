@@ -3,12 +3,27 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using UnifiedPOS.Infrastructure;
 using UnifiedPOS.Infrastructure.Databases;
+using UnifiedPOS.Infrastructure.Storage;
+using UnifiedPOS.Application.Interfaces.RepositoryInterface;
 using Xunit;
 
 namespace UnifiedPOS.Tests;
 
 public class DatabaseConfigurationTests
 {
+    [Fact]
+    public void ProductionUnitOfWorkUsesLocalImageStorage()
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["ConnectionStrings:POSConnection"] = "Server=localhost;Database=UnifiedPOS;Encrypt=True",
+            ["StoreImages:RootPath"] = "UploadAttachments"
+        }).Build();
+        using var provider = new ServiceCollection().AddLogging().AddInfrastructureLayer(configuration).BuildServiceProvider();
+        using var scope = provider.CreateScope();
+        Assert.IsType<LocalStoreImageStorage>(scope.ServiceProvider.GetRequiredService<IUnitOfWork>().StoreImageStorage);
+    }
+
     [Fact]
     public void AppsettingsConnectionCombinesWithSeparateCredentials()
     {

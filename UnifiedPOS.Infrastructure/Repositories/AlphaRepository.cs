@@ -4,11 +4,12 @@ using UnifiedPOS.Application.Common;
 using UnifiedPOS.Application.Interfaces.RepositoryInterface;
 using UnifiedPOS.Domain.Entities;
 using UnifiedPOS.Infrastructure.Databases;
+using UnifiedPOS.Infrastructure.Storage;
 using static UnifiedPOS.Application.DTOs.AlphaDTO;
 
 namespace UnifiedPOS.Infrastructure.Repositories;
 
-public sealed partial class AlphaRepository(POSContext context) : IAlphaRepository
+public sealed partial class AlphaRepository(POSContext context, LocalStoreImageStorage? fileStorage = null) : IAlphaRepository
 {
     public Task<List<StoreLocationImage>> StoreImagesAsync(Guid storeId, CancellationToken ct) => context.Set<StoreLocationImage>().Where(x => x.StoreId == storeId).OrderBy(x => x.DisplayOrder).ToListAsync(ct);
     public Task<T?> FindAsync<T>(Expression<Func<T, bool>> filter, CancellationToken ct) where T : Entity => context.Set<T>().SingleOrDefaultAsync(filter, ct);

@@ -11,7 +11,7 @@ public sealed class StoreLocationImage : Entity
     public int Height { get; set; }
 }
 
-// Binary file data is separate so directory/detail queries never load file contents.
+// Empty contents marks local storage. Non-empty contents preserves legacy database images.
 public sealed class StoreImageFile : Entity
 {
     public byte[] Contents { get; set; } = [];

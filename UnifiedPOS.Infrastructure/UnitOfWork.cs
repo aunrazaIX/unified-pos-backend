@@ -4,16 +4,17 @@ using UnifiedPOS.Application.Interfaces.RepositoryInterface;
 using UnifiedPOS.Domain.Entities;
 using UnifiedPOS.Infrastructure.Databases;
 using UnifiedPOS.Infrastructure.Repositories;
+using UnifiedPOS.Infrastructure.Storage;
 
 namespace UnifiedPOS.Infrastructure
 {
-    public class UnitOfWork(POSContext context) : IUnitOfWork
+    public class UnitOfWork(POSContext context, LocalStoreImageStorage? fileStorage = null) : IUnitOfWork
     {
         private IStoreImageStorage? _storeImageStorage;
-        public IStoreImageStorage StoreImageStorage => _storeImageStorage ??= new Storage.DatabaseStoreImageStorage(context);
+        public IStoreImageStorage StoreImageStorage => _storeImageStorage ??= (IStoreImageStorage?)fileStorage ?? new DatabaseStoreImageStorage(context);
 
         private IAlphaRepository? _alphaRepository;
-        public IAlphaRepository AlphaRepository => _alphaRepository ??= new AlphaRepository(context);
+        public IAlphaRepository AlphaRepository => _alphaRepository ??= new AlphaRepository(context, fileStorage);
 
         private IOrganizationRepository? _organizationRepository;
         public IOrganizationRepository OrganizationRepository => _organizationRepository ??= new OrganizationRepository(context);
@@ -56,9 +57,24 @@ namespace UnifiedPOS.Infrastructure
             {
                 context.ChangeTracker.Clear();
                 await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
-                var result = await action();
-                await context.SaveChangesAsync(ct);
-                await transaction.CommitAsync(ct);
+                T result;
+                try
+                {
+                    result = await action();
+                    if (fileStorage != null) await fileStorage.PrepareAsync(ct);
+                    await context.SaveChangesAsync(ct);
+                    await transaction.CommitAsync(ct);
+                }
+                catch (Exception failure)
+                {
+                    try { fileStorage?.Rollback(); }
+                    catch (Exception rollbackFailure)
+                    {
+                        throw new AggregateException("Store image rollback failed.", failure, rollbackFailure);
+                    }
+                    throw;
+                }
+                fileStorage?.Commit();
                 return result;
             });
         }
