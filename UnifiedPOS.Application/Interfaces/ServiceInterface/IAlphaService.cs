@@ -5,6 +5,7 @@ namespace UnifiedPOS.Application.Interfaces.ServiceInterface;
 
 public interface IAlphaService
 {
+    Task<ResponseMessage> CategoriesAsync(Guid organizationId, Pagination page, CancellationToken ct);
     Task<ResponseMessage> UploadStoreImagesAsync(Guid organizationId, Guid storeId, IReadOnlyList<ImageUpload> files, string key, CancellationToken ct);
     Task<ResponseMessage> DeleteStoreImageAsync(Guid organizationId, Guid storeId, Guid imageId, string key, CancellationToken ct);
     Task<ImageDownload> DownloadStoreImageAsync(Guid storeId, Guid imageId, CancellationToken ct);

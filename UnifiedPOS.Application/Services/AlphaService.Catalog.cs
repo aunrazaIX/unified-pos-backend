@@ -19,6 +19,20 @@ public sealed partial class AlphaService
         return string.Join(' ', text.ToString().Split(' ', StringSplitOptions.RemoveEmptyEntries).Order(StringComparer.Ordinal));
     }
 
+    public async Task<ResponseMessage> CategoriesAsync(Guid organizationId, Pagination page, CancellationToken ct)
+    {
+        await OrganizationScopeAsync(organizationId, ct);
+        if (request.Role == UserRole.Manager)
+            await StoreScopeAsync(organizationId, await SelectedStoreAsync(ct), false, ct);
+        if (request.Role == UserRole.Cashier)
+        {
+            var actor = await ActorAsync(ct);
+            if (actor.Locations.Count != 1) throw PosException.Forbidden();
+            await StoreScopeAsync(organizationId, actor.Locations.Single().LocationId, false, ct);
+        }
+        return ResponseMessage.Ok(await Repository.CategoriesAsync(organizationId, page, ct));
+    }
+
     public async Task<ResponseMessage> ProductsAsync(Guid organizationId, Guid? storeId, string status, Pagination page, CancellationToken ct)
     {
         await OrganizationScopeAsync(organizationId, ct);

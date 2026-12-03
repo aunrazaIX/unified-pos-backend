@@ -16,6 +16,9 @@
     </PackageReference>
   </ItemGroup>
   <ItemGroup>
+    <EmbeddedResource Include="../docs/openapi.json" LogicalName="Alpha.OpenApi.json" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../UnifiedPOS.API/UnifiedPOS.API.csproj" />
     <ProjectReference Include="../UnifiedPOS.Infrastructure/UnifiedPOS.Infrastructure.csproj" />
   </ItemGroup>

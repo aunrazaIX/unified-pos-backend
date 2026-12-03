@@ -1,5 +1,7 @@
 # Unified POS alpha: implementation audit
 
+Current endpoint lifecycle decisions (2026-12-04): see [the complete method/path inventory](ALPHA_ENDPOINT_INVENTORY.md). It supersedes historical assumptions below about frontend usage; no endpoints were removed because remaining consumers or compatibility obligations could not be ruled out.
+
 Source of truth: backend code and the sibling `unified-pos-frontend` source inspected on 2026-11-30. Older README/handover claims are not evidence of missing or implemented behavior. No frontend files were changed.
 
 ## Existing versus required

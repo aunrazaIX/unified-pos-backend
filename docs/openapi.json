@@ -2,7 +2,7 @@
   "openapi": "3.1.1",
   "info": {
     "title": "Unified POS API",
-    "description": "Alpha retail contracts are under /api/v1/alpha. Local completion records entered-price estimates, never processed gateway payments. PlatformAdmin can administer explicitly targeted organizations, stores, tenant accounts (roles 0-3) and catalog creation/review/eligible Pending deletion across organizations without impersonation. Owner/Admin can update their own organization and manage its stores, registers, Managers/Cashiers, assignments, products and reviews without a selected store. Tenant account escalation remains forbidden. ProductView.reviewStatus is independent of syncStatus. Existing tenant boundaries are preserved; cashier, inventory, financial and synchronization mutations remain prohibited for PlatformAdmin. Platform catalog review-queue GET requires organizationId. See docs/ALPHA_API.md for the role/action matrix, scopes, schemas and migration requirements.",
+    "description": "Alpha retail contracts are under /api/v1/alpha. Local completion records entered-price estimates, never processed gateway payments. PlatformAdmin can administer explicitly targeted organizations, stores, tenant accounts (roles 0-3) and catalog creation/review/eligible Pending deletion across organizations without impersonation. Owner/Admin can update their own organization and manage its stores, registers, Managers/Cashiers, assignments, products and reviews without a selected store. Tenant account escalation remains forbidden. ProductView.reviewStatus is independent of syncStatus. Existing tenant boundaries are preserved; cashier, inventory, financial and synchronization mutations remain prohibited for PlatformAdmin. Platform catalog review-queue GET requires organizationId. See docs/ALPHA_API.md for the role/action matrix, scopes, schemas and migration requirements. The current frontend supports alpha routes plus catalog review and password/session authentication. Other legacy routes remain for compatibility or uncertain consumers; publication here does not include them in the supported alpha flow. PIN login remains retired (410); offline sale replay remains disabled (503). See docs/ALPHA_ENDPOINT_INVENTORY.md for per-operation consumers and retention decisions.",
     "version": "1.0.0"
   },
   "servers": [
@@ -2345,6 +2345,124 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/EnvelopeOfAccountView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/alpha/organizations/{organizationId}/categories": {
+      "get": {
+        "tags": [
+          "Alpha"
+        ],
+        "description": "Read-only organization categories, including categories without products. Case-insensitive name substring search; ordered by uppercase name, name, then ID. PlatformAdmin explicitly targets any organization; Owner/Admin own organization; Manager requires a selected assigned active store; Cashier exactly one assigned active store in the organization. Standard alpha pagination limits apply. No Idempotency-Key required.",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "CurrentPage",
+            "in": "query",
+            "schema": {
+              "maximum": 1000000,
+              "minimum": 1,
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "PageSize",
+            "in": "query",
+            "schema": {
+              "maximum": 100,
+              "minimum": 1,
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "SearchString",
+            "in": "query",
+            "schema": {
+              "maxLength": 100,
+              "minLength": 0,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeOfDataListResponseOfCategoryView"
                 }
               }
             }
@@ -7131,6 +7249,22 @@
           }
         }
       },
+      "CategoryView": {
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
       "CloseShiftRequest": {
         "type": "object",
         "properties": {
@@ -7181,6 +7315,47 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/AccountView"
+            }
+          },
+          "totalCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "currentPage": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "pageSize": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "DataListResponseOfCategoryView": {
+        "required": [
+          "items",
+          "totalCount",
+          "currentPage",
+          "pageSize"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CategoryView"
             }
           },
           "totalCount": {
@@ -7862,6 +8037,32 @@
               },
               {
                 "$ref": "#/components/schemas/DataListResponseOfAccountView"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "EnvelopeOfDataListResponseOfCategoryView": {
+        "required": [
+          "success",
+          "data",
+          "message"
+        ],
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean"
+          },
+          "data": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DataListResponseOfCategoryView"
               }
             ]
           },

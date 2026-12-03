@@ -313,3 +313,82 @@ Legacy tenant review and register-write action key names are preserved, but thei
 new live scope fingerprint can conflict with pre-upgrade operation entries.
 After checking the persisted result, use a fresh key for a new intended write;
 do not blindly resubmit account/product creation under new keys.
+
+## Organization category directory (2026-12-04)
+
+Implemented GET `/api/v1/alpha/organizations/{organizationId}/categories` using
+existing Category storage, alpha pagination/validation/envelopes and catalog
+assignment rules. No product save, transaction, schema or frontend changes.
+Generated `docs/openapi.json` from a temporary localhost API with bootstrap
+explicitly disabled and an export-only, nonconnecting database configuration;
+the new route returned 401 ProblemDetails without authentication. Stopped the
+API after export. No migrations or deployed database operations were performed.
+
+Checks executed:
+
+- `dotnet restore UnifiedPOS.slnx --source /Users/integrationxperts/.nuget/packages -p:NuGetAudit=false -p:BuildInParallel=false -m:1 --disable-build-servers`
+- `dotnet build UnifiedPOS.slnx --no-restore --disable-build-servers -m:1`
+- `dotnet test UnifiedPOS.Tests --no-restore --disable-build-servers -m:1`
+- `git diff --check`
+
+Build passed with zero warnings/errors. Tests: 179 passed, 8 skipped, 0 failed.
+New tests cover all five roles, foreign-tenant denial and filtering, missing
+platform target, Manager store selection, inactive stores and removed
+assignments, case-insensitive search and empty/no-match search, page boundaries,
+repeatable name ordering and ID tie-breaking, unused categories, read-only
+category tracking and standard query validation limits. Initial stale NuGet
+assets caused missing SkiaSharp compilation errors; refreshing existing package
+assets resolved them without dependency changes. Tests required permission to
+open the test runner's localhost communication socket. The eight existing
+SQL Server tests remain skipped because POS_TEST_SQLSERVER was not configured;
+this run does not establish relational concurrency behavior. Existing atomic
+product category reuse/creation code was left unchanged.
+
+## Endpoint usage and retirement audit (2026-12-04)
+
+See [ALPHA_ENDPOINT_INVENTORY.md](ALPHA_ENDPOINT_INVENTORY.md) for all 100
+controller/health method-path operations plus schema/UI and deployment image
+routes, persona traces, direct/dormant callers and required consumer decisions.
+No endpoints, services, DTOs or database artifacts were removed. Legacy script
+consumers and unknown external/operational consumers prevent confirmed-safe
+removal. Runtime behavior is unchanged; Program's OpenAPI description now
+explains alpha versus retained compatibility routes. Generated OpenAPI preserves
+all 100 operations, including the category API from the preceding change.
+
+Executed checks:
+
+- `dotnet build UnifiedPOS.slnx --no-restore --disable-build-servers -m:1`:
+  passed, zero warnings/errors (including after schema regeneration).
+- `dotnet test UnifiedPOS.Tests --no-restore --disable-build-servers -m:1`:
+  221 passed, 8 skipped, 0 failed. The added 42 cases preserve supported
+  frontend/auth/category methods/paths and controller/OpenAPI agreement.
+- `dotnet test UnifiedPOS.Tests --no-build --no-restore --disable-build-servers -m:1 --filter FullyQualifiedName~SupportedAlphaContractTests`:
+  42 passed after regenerating and re-embedding OpenAPI.
+- `node scripts/audit-alpha-compatibility.mjs`: 27 frontend allowlist patterns,
+  34 method/pattern pairs, 37 backend operation templates, zero missing;
+  separate login/refresh/logout all present. Category GET exists in the backend
+  but is not yet frontend-allowlisted. Comparison is read-only and local.
+- From frontend root, `node --import tsx --test src/features/api/routes.test.ts`:
+  six existing allowlist/origin/route tests passed. No frontend files were
+  changed; its working-tree status remained identical before/after checks.
+- Temporary localhost API (bootstrap disabled; export-only nonconnecting SQL
+  configuration): schema export passed with the exact same operation set,
+  `/health` returned 200, anonymous alpha context returned 401 ProblemDetails
+  with no-store. The process was stopped in a finally block.
+- `git diff --check`: passed.
+
+Socket-enabled test/API execution required sandbox escalation; no credentials
+were used and no database was contacted by the export smoke check. SQL Server
+integration tests remain skipped without POS_TEST_SQLSERVER. Static route and
+existing unit/InMemory behavior evidence does not establish production client
+absence, deployed-version compatibility or authenticated live SQL acceptance.
+The legacy direct acceptance runner and alpha live mutation runners were read,
+not executed. No payment, inventory or offline replay operation was added or run.
+
+Audit files: docs/ALPHA_ENDPOINT_INVENTORY.md, docs/ALPHA_API_AUDIT.md,
+ALPHA_API.md, ALPHA_FRONTEND_HANDOVER.md, ALPHA_VALIDATION.md, docs/openapi.json,
+README.md; scripts/audit-alpha-compatibility.mjs;
+UnifiedPOS.Tests/SupportedAlphaContractTests.cs and its embedded snapshot resource
+in the test project; UnifiedPOS.API/Program.cs schema description. All category
+implementation files from the preceding task remain present and unchanged by
+the endpoint audit.

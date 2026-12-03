@@ -2,6 +2,8 @@
 
 # Unified POS backend
 
+Current endpoint usage and retirement decisions are in the [endpoint inventory](docs/ALPHA_ENDPOINT_INVENTORY.md). No routes were removed by the 2026-12-04 audit. Legacy APIs below are retained compatibility contracts, not the current general-retail alpha frontend flow. OpenAPI includes both; use ALPHA_API.md for supported alpha behavior.
+
 ## Unified password login and cashier registers
 
 `POST /api/v1/auth/login` accepts `userName` and `password` for Owner, Admin, Manager, and Cashier. Organization is resolved server-side from the globally unique normalized username. Apply the `UnifiedPasswordAndRegisterAssignments` migration before running this version. Existing duplicate normalized usernames must be resolved explicitly before that migration can succeed; it never merges accounts.

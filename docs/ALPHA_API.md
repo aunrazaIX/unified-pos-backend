@@ -42,6 +42,7 @@ Enums retain existing numeric JSON encoding. JWT role claims/token response cons
 | POST `/organizations/{org}/accounts` | AccountInput | AccountView; Platform creates Owner/Admin/Manager/Cashier (roles 0–3); org admin creates Manager/Cashier; selected-store Manager creates Cashier |
 | PUT `/accounts/{id}/assignments` | AssignmentInput | AccountView; same role boundaries; replacement is atomic and revokes sessions |
 | PUT `/stores/{store}/registers/{register}/cashiers` | `{cashierIds: UUID[]}` | `{registerId,cashierIds}`; Platform target store, own-organization Owner/Admin or selected-store Manager; atomically replaces this register's cashiers without removing their other registers |
+| GET `/organizations/{org}/categories` | pagination/search | CategoryView directory `{id,name}`, including unused categories; shared catalog read authorization; see Organization category dropdown |
 | GET `/organizations/{org}/products` | required status=pending/synced, optional storeId, pagination/search | ProductView directory. Omitting storeId returns shared organization catalog; storeId filters origin |
 | GET `/products/{id}` | — | ProductView; scoped shared catalog |
 | POST `/products` | ProductInput | ProductView always pending; Platform/Owner/Admin with target storeId, selected-store Manager, or cashier quick-add with assigned registerId and barcode |
@@ -765,3 +766,75 @@ cashier lookup under its existing availability filters; detail/list still expose
 their reviewStatus. No new migration, data rewrite or synchronization control is
 introduced. Existing deployment dependencies and validation results are recorded
 in ALPHA_VALIDATION.md.
+
+
+## Organization category dropdown
+
+`GET /api/v1/alpha/organizations/{organizationId}/categories?currentPage=1&pageSize=25&searchString=pan`
+requires a bearer token and no request body or Idempotency-Key. `organizationId` is
+an explicit UUID path parameter. Optional query parameters: `currentPage` defaults
+to 1 (1–1,000,000), `pageSize` defaults to 25 (1–100), `searchString` is a maximum
+100-character case-insensitive substring of the category name. Omitted or empty
+search returns all categories. Search is not trimmed. Results are ordered by
+uppercase name ascending, then name ascending, then ID ascending (database
+collation governs name comparisons). `totalCount` counts matching categories
+before pagination; an empty or out-of-range page returns an empty `items` array.
+
+HTTP 200 example:
+
+```json
+{"success":true,"data":{"items":[{"id":"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa","name":"Pantry"}],"totalCount":1,"currentPage":1,"pageSize":25},"message":""}
+```
+
+Each item contains only `id` (UUID) and `name` (string). Categories come directly
+from the existing organization-scoped Category table, including those with no
+products. The directory is shared across stores of the authorized organization.
+There is no storeId or status parameter.
+
+Access follows alpha shared catalog reads: PlatformAdmin may explicitly target
+any existing organization without store assignments/selection; Owner/Admin may
+read their own organization without assignments/selection. Manager requires a
+current non-revoked, unexpired session with a selected, currently assigned active
+store in that organization. Cashier requires exactly one currently assigned
+active store in that organization, matching product directory rules; this read
+does not require a register ID. Every tenant role is forbidden from targeting
+another organization. Inactive actors or role mismatches are forbidden.
+
+Errors use existing ProblemDetails: 400 for query validation, 401 for missing or
+invalid authentication (also expired/revoked Manager selection session), 403 for
+scope/assignment denial, 404 for an authorized nonexistent organization. Invalid
+UUID path syntax does not match the route (404). Responses retain alpha
+`Cache-Control: no-store, private`. This GET makes no category/product changes.
+No category editing/deletion or database migration is introduced. Product saving
+continues to reuse/create the category atomically in its existing transaction.
+
+For the product creation dropdown, load this endpoint for the form's target
+organization, use `id` as the option key and display `name`; submit the selected
+**name** in the existing `ProductInput.category` string. Product creation does
+not accept a categoryId instead of category. Fetch subsequent pages when needed,
+reset pagination when search changes, and discard options when changing tenant.
+An empty list is valid; retain the existing category-name entry/create flow.
+Keep authorization failures authoritative. No frontend project changes accompany
+this backend contract.
+
+
+## Endpoint lifecycle audit (2026-12-04)
+
+The [complete endpoint inventory](ALPHA_ENDPOINT_INVENTORY.md) records each
+method/path, purpose, callers, dependencies and retention decision across all
+personas. No endpoints were removed: the legacy direct acceptance runner still
+calls many routes, and external/operational consumers of the remaining legacy
+routes are uncertain. Published OpenAPI includes compatibility routes outside
+the supported alpha UI; it does not authorize connecting those operations to
+local completion. PIN login remains a 410 tombstone and offline replay a 503
+rejection. Existing session/register selection and all alpha/review routes stay
+unchanged. No service/DTO, schema, migration or historical data was deleted.
+
+The current frontend allowlist's 34 method/pattern pairs resolve to 37 backend
+operation templates; password login/refresh/logout are separately preserved.
+The category GET is implemented but awaits frontend allowlisting and form
+adoption. The old direct `scripts/real-api-smoke.mjs` runner in the frontend
+repository needs separate retirement/migration; its legacy Cashier-creation and
+financial workflow must not be treated as current alpha acceptance. Frontend
+source was not changed. See the inventory for consumer questions and
+ALPHA_VALIDATION.md for actual checks and limits.

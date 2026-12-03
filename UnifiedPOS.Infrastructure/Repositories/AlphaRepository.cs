@@ -11,6 +11,18 @@ namespace UnifiedPOS.Infrastructure.Repositories;
 
 public sealed partial class AlphaRepository(POSContext context, LocalStoreImageStorage? fileStorage = null) : IAlphaRepository
 {
+    public async Task<DataListResponse<CategoryView>> CategoriesAsync(Guid organizationId, Pagination page, CancellationToken ct)
+    {
+        var search = page.SearchString?.ToUpperInvariant();
+        var query = context.Set<Category>().AsNoTracking().Where(x => x.OrganizationId == organizationId &&
+            (search == null || x.Name.ToUpper().Contains(search)));
+        var count = await query.CountAsync(ct);
+        var items = await query.OrderBy(x => x.Name.ToUpper()).ThenBy(x => x.Name).ThenBy(x => x.Id)
+            .Skip((page.CurrentPage - 1) * page.PageSize).Take(page.PageSize)
+            .Select(x => new CategoryView(x.Id, x.Name)).ToListAsync(ct);
+        return new(items, count, page.CurrentPage, page.PageSize);
+    }
+
     public Task<List<StoreLocationImage>> StoreImagesAsync(Guid storeId, CancellationToken ct) => context.Set<StoreLocationImage>().Where(x => x.StoreId == storeId).OrderBy(x => x.DisplayOrder).ToListAsync(ct);
     public Task<T?> FindAsync<T>(Expression<Func<T, bool>> filter, CancellationToken ct) where T : Entity => context.Set<T>().SingleOrDefaultAsync(filter, ct);
     public Task<bool> AnyAsync<T>(Expression<Func<T, bool>> filter, CancellationToken ct) where T : Entity => context.Set<T>().AnyAsync(filter, ct);
