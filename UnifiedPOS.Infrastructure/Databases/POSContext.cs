@@ -3,7 +3,7 @@ using UnifiedPOS.Domain.Entities;
 
 namespace UnifiedPOS.Infrastructure.Databases
 {
-    public class POSContext(DbContextOptions<POSContext> options) : DbContext(options)
+    public partial class POSContext(DbContextOptions<POSContext> options) : DbContext(options)
     {
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -124,6 +124,7 @@ namespace UnifiedPOS.Infrastructure.Databases
             modelBuilder.Entity<OutboxMessage>().HasIndex(x => new { x.Type, x.AggregateId }).IsUnique();
             modelBuilder.Entity<DayClose>().HasOne<Location>().WithMany().HasForeignKey(x => x.LocationId);
             modelBuilder.Entity<DayClose>().HasIndex(x => new { x.LocationId, x.BusinessDate }).IsUnique();
+            ConfigureDiscounts(modelBuilder);
             foreach (var fk in modelBuilder.Model.GetEntityTypes().SelectMany(e => e.GetForeignKeys()))
                 fk.DeleteBehavior = DeleteBehavior.Restrict;
             modelBuilder.Entity<CheckoutDraft>().HasMany(x => x.Lines).WithOne().HasForeignKey(x => x.CheckoutDraftId).OnDelete(DeleteBehavior.Cascade);
@@ -134,6 +135,9 @@ namespace UnifiedPOS.Infrastructure.Databases
 
         public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
         {
+            if (ChangeTracker.Entries<Entity>().Any(e => (e.Entity is DiscountConfigurationVersion or DiscountExclusionPolicyVersion or DiscountConfiguration or DiscountExclusionPolicy) &&
+                (e.State == EntityState.Deleted || (e.State == EntityState.Modified && e.Entity is DiscountConfigurationVersion or DiscountExclusionPolicyVersion))))
+                throw new InvalidOperationException("Discount history is immutable; configurations and policies cannot be hard-deleted.");
             foreach (var entry in ChangeTracker.Entries<CheckoutDraft>().Where(e => e.State is EntityState.Modified or EntityState.Deleted))
                 if (entry.OriginalValues.GetValue<DateTime?>(nameof(CheckoutDraft.CompletedOn)).HasValue)
                     throw new InvalidOperationException("Completed local sales are immutable.");

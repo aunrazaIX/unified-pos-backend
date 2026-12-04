@@ -20,6 +20,11 @@ public sealed partial class AlphaRepository
         var refunds = context.Set<Refund>().Where(x => sales.Contains(x.SaleId)).Select(x => x.Id);
         var imageIds = await context.Set<StoreLocationImage>().Where(x => stores.Contains(x.StoreId)).Select(x => x.Id).ToArrayAsync(ct);
 
+        await context.Set<DiscountReference>().Where(x => x.OrganizationId == organizationId).ExecuteDeleteAsync(ct);
+        await context.Set<DiscountConfigurationVersion>().Where(x => x.OrganizationId == organizationId).ExecuteDeleteAsync(ct);
+        await context.Set<DiscountExclusionPolicyVersion>().Where(x => x.OrganizationId == organizationId).ExecuteDeleteAsync(ct);
+        await context.Set<DiscountConfiguration>().Where(x => x.OrganizationId == organizationId).ExecuteDeleteAsync(ct);
+        await context.Set<DiscountExclusionPolicy>().Where(x => x.OrganizationId == organizationId).ExecuteDeleteAsync(ct);
         await context.Set<CheckoutQuote>().Where(x => users.Contains(x.CashierId) || registers.Contains(x.RegisterId) || drafts.Contains(x.DraftId)).ExecuteDeleteAsync(ct);
         await context.Set<CheckoutDraftLine>().Where(x => drafts.Contains(x.CheckoutDraftId)).ExecuteDeleteAsync(ct);
         await context.Set<CheckoutDraft>().Where(x => x.OrganizationId == organizationId).ExecuteDeleteAsync(ct);

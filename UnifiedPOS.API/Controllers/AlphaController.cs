@@ -13,7 +13,7 @@ namespace UnifiedPOS.API.Controllers;
 [ProducesResponseType(typeof(ProblemDetails), 403)]
 [ProducesResponseType(typeof(ProblemDetails), 404)]
 [ProducesResponseType(typeof(ProblemDetails), 409)]
-public sealed class AlphaController(IAlphaService service) : ControllerBase
+public sealed partial class AlphaController(IAlphaService service) : ControllerBase
 {
     [HttpPost("organizations/{organizationId:guid}/stores/{storeId:guid}/location-images")]
     [Consumes("multipart/form-data")]

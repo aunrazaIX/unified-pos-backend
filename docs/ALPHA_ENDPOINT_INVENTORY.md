@@ -166,3 +166,38 @@ Audit result: 27 patterns, 34 method/pattern pairs, 37 matching backend operatio
 No frontend change is required to preserve existing calls, because none were removed or changed. Separate coordination: adopt category GET; retire/migrate the old direct runner; confirm external legacy consumers and deployed API version; keep IIS primary media delivery and authenticated fallback. Do not add legacy payment/inventory/offline replay routes to G. Current tax/quote/draft-completion sequencing and token handling remain unchanged.
 
 Build/test/export results are recorded in ALPHA_VALIDATION.md. No deployment, production access-log query or authenticated live business mutation forms part of this audit.
+
+## Discount configuration addition (2026-12-04)
+
+Nine new operations bring the current controller/health inventory to 109.
+The prior retirement audit remains historical evidence; no route was removed.
+All new operations require PlatformAdmin with an explicit target organization,
+without store selection/assignment. Current frontend DiscountBuilder is an
+unsaved preview and has no discount management API calls yet. Schema and
+frontend mapping: [ALPHA_DISCOUNTS.md](ALPHA_DISCOUNTS.md).
+
+| Method/path (under `/api/v1/alpha/organizations/{organizationId}`) | Purpose | Callers | Dependencies | Action |
+|---|---|---|---|---|
+| GET `/discounts` | Searchable paginated configuration directory | Future platform management; no current preview call | AlphaService/AlphaRepository; DiscountConfiguration summary projection | Keep — configuration only |
+| POST `/discounts` | Create typed Draft configuration | Future platform management | Typed validator; tenant references; serializable unit of work; idempotency/audit/version | Keep — configuration only |
+| GET `/discounts/{id}` | Current configuration, revision, readiness/blockers | Future platform management | Config JSON typed DTO + reference catalog + independent policy | Keep — configuration only |
+| PUT `/discounts/{id}` | Full revision-controlled replacement | Future platform management | Concurrency tokens; coupon uniqueness; FK reconciliation; immutable snapshot | Keep — configuration only |
+| POST `/discounts/{id}/lifecycle` | Explicit Draft/Configured/Paused/Archived transition | Future platform management | Revision/lifecycle guards; current references; audit/version | Keep — never enables execution |
+| GET `/discounts/{id}/versions` | Paginated immutable history | Future platform inspection | DiscountConfigurationVersion, descending revision | Keep — historical configuration |
+| GET `/discount-product-exclusions` | Independent global exclusion policy | Future platform management | DiscountExclusionPolicy; absent revision 0 | Keep — policy metadata only |
+| PUT `/discount-product-exclusions` | Independent revision-controlled policy replacement | Future platform management | Own-organization Product references; policy version/audit/idempotency | Keep — not part of individual saves |
+| GET `/discount-product-exclusions/versions` | Policy history | Future platform inspection | DiscountExclusionPolicyVersion, descending revision | Keep — historical policy |
+
+No discount execution, operational sale calculation, payment, inventory or
+replay route was added. No discount hard-delete endpoint exists. Current product
+and store deletion preflights include references from discount configurations,
+including archived offers and global exclusions; restrictive tenant FKs are the
+race-safe final guard. The existing explicit whole-organization purge handles
+these new dependent tables inside its transaction, preserving its documented
+behavior. Histories remain immutable during normal management.
+
+Current read-only compatibility comparison sees 28 frontend allowlist patterns,
+35 method/pattern pairs and 38 matching backend operation templates (category
+GET is now frontend-allowlisted). None are missing; the three dedicated auth
+calls remain. The new discount management routes still need frontend adoption.
+No frontend source or acceptance script was modified or executed by this feature.

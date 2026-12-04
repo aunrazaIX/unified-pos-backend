@@ -42,6 +42,15 @@ Enums retain existing numeric JSON encoding. JWT role claims/token response cons
 | POST `/organizations/{org}/accounts` | AccountInput | AccountView; Platform creates Owner/Admin/Manager/Cashier (roles 0–3); org admin creates Manager/Cashier; selected-store Manager creates Cashier |
 | PUT `/accounts/{id}/assignments` | AssignmentInput | AccountView; same role boundaries; replacement is atomic and revokes sessions |
 | PUT `/stores/{store}/registers/{register}/cashiers` | `{cashierIds: UUID[]}` | `{registerId,cashierIds}`; Platform target store, own-organization Owner/Admin or selected-store Manager; atomically replaces this register's cashiers without removing their other registers |
+| GET `/organizations/{org}/discounts` | pagination/search | Platform-only configuration directory, all states; executable=false |
+| POST `/organizations/{org}/discounts` | ConfigurationInput | Platform-only; typed benefit, Draft revision 1; no discount application |
+| GET `/organizations/{org}/discounts/{id}` | — | Platform-only DiscountView with lifecycle, current readiness/blockers and global policy revision |
+| PUT `/organizations/{org}/discounts/{id}` | `{expectedRevision,configuration}` | Platform-only full replacement; omitted optional rules clear; next revision, Draft |
+| POST `/organizations/{org}/discounts/{id}/lifecycle` | `{expectedRevision,state}` | Platform-only draft/configured/paused/archived; none enables execution |
+| GET `/organizations/{org}/discounts/{id}/versions` | pagination, no search | Platform-only immutable snapshots, descending revision |
+| GET `/organizations/{org}/discount-product-exclusions` | — | Platform-only independent global policy; revision 0/empty before first save |
+| PUT `/organizations/{org}/discount-product-exclusions` | `{expectedRevision,productIds}` | Platform-only full replacement, separate revision/idempotency/history |
+| GET `/organizations/{org}/discount-product-exclusions/versions` | pagination, no search | Platform-only global exclusion history |
 | GET `/organizations/{org}/categories` | pagination/search | CategoryView directory `{id,name}`, including unused categories; shared catalog read authorization; see Organization category dropdown |
 | GET `/organizations/{org}/products` | required status=pending/synced, optional storeId, pagination/search | ProductView directory. Omitting storeId returns shared organization catalog; storeId filters origin |
 | GET `/products/{id}` | — | ProductView; scoped shared catalog |
@@ -838,3 +847,39 @@ repository needs separate retirement/migration; its legacy Cashier-creation and
 financial workflow must not be treated as current alpha acceptance. Frontend
 source was not changed. See the inventory for consumer questions and
 ALPHA_VALIDATION.md for actual checks and limits.
+
+## Organization discount configuration (2026-12-04)
+
+The complete production contract, 20 typed benefit schemas, defaults, exact
+preview mapping, validation, revisions/lifecycle, readiness codes, schedule/DST
+semantics and rollout are in [ALPHA_DISCOUNTS.md](ALPHA_DISCOUNTS.md). This is
+configuration/management only; it does not integrate with cashier quote, draft,
+completion, existing legacy discount endpoints, payments or inventory.
+
+All nine organization-scoped discount/policy endpoints are PlatformAdmin-only,
+including reads. Target the explicit route organization, never the actor's home
+organization. Other personas receive 403; no selection or assignments are
+required for platform. Every store/category/product reference is tenant-checked
+and guarded by composite FKs. Individual offers cannot overwrite global product
+exclusions. Unknown/untyped input properties are rejected.
+
+Minimal POST `/organizations/{org}/discounts` body:
+
+```json
+{"name":"Summer","benefit":{"type":"percentage","basisPoints":1250}}
+```
+
+Optional rules default to all eligible products/stores, both channels, manual,
+everyone, unrestricted dates/limits, exclusive combination and Draft lifecycle.
+Amounts are integer organization-currency minor units, percentages integer basis
+points. PUT requires expectedRevision plus a full configuration: omitting a rule
+clears it. Lifecycle is draft/configured/paused/archived, with no active/live
+state. Readiness and lifecycle are separate; executable is always false, with
+`discount-application-not-implemented` and applicable dependency blockers.
+Historical versions and audits are retained; archive is terminal and there is no
+hard-delete management route. The existing full-organization purge includes the
+new dependent tables atomically; no purge was executed during implementation.
+
+Deploy additive migration `20261203220348_AlphaDiscountConfiguration` before
+these endpoints are used. See the idempotent script and ALPHA_VALIDATION.md.
+Existing drafts/completed records are neither migrated nor repriced.

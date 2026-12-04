@@ -2,7 +2,7 @@
   "openapi": "3.1.1",
   "info": {
     "title": "Unified POS API",
-    "description": "Alpha retail contracts are under /api/v1/alpha. Local completion records entered-price estimates, never processed gateway payments. PlatformAdmin can administer explicitly targeted organizations, stores, tenant accounts (roles 0-3) and catalog creation/review/eligible Pending deletion across organizations without impersonation. Owner/Admin can update their own organization and manage its stores, registers, Managers/Cashiers, assignments, products and reviews without a selected store. Tenant account escalation remains forbidden. ProductView.reviewStatus is independent of syncStatus. Existing tenant boundaries are preserved; cashier, inventory, financial and synchronization mutations remain prohibited for PlatformAdmin. Platform catalog review-queue GET requires organizationId. See docs/ALPHA_API.md for the role/action matrix, scopes, schemas and migration requirements. The current frontend supports alpha routes plus catalog review and password/session authentication. Other legacy routes remain for compatibility or uncertain consumers; publication here does not include them in the supported alpha flow. PIN login remains retired (410); offline sale replay remains disabled (503). See docs/ALPHA_ENDPOINT_INVENTORY.md for per-operation consumers and retention decisions.",
+    "description": "Alpha retail contracts are under /api/v1/alpha. Local completion records entered-price estimates, never processed gateway payments. PlatformAdmin can administer explicitly targeted organizations, stores, tenant accounts (roles 0-3) and catalog creation/review/eligible Pending deletion across organizations without impersonation. Owner/Admin can update their own organization and manage its stores, registers, Managers/Cashiers, assignments, products and reviews without a selected store. Tenant account escalation remains forbidden. ProductView.reviewStatus is independent of syncStatus. Existing tenant boundaries are preserved; cashier, inventory, financial and synchronization mutations remain prohibited for PlatformAdmin. Platform catalog review-queue GET requires organizationId. See docs/ALPHA_API.md for the role/action matrix, scopes, schemas and migration requirements. The current frontend supports alpha routes plus catalog review and password/session authentication. Other legacy routes remain for compatibility or uncertain consumers; publication here does not include them in the supported alpha flow. PIN login remains retired (410); offline sale replay remains disabled (503). See docs/ALPHA_ENDPOINT_INVENTORY.md for per-operation consumers and retention decisions. Discount configuration is PlatformAdmin-only under explicit organization routes. All 20 typed benefits and independent global product exclusions are configuration-only: draft/configured/paused/archived lifecycle never enables execution. Quotes, drafts, completion, payments and inventory are unchanged. See docs/ALPHA_DISCOUNTS.md for DTOs, defaults, revisions, blockers and preview mapping.",
     "version": "1.0.0"
   },
   "servers": [
@@ -3776,6 +3776,981 @@
         }
       }
     },
+    "/api/v1/alpha/organizations/{organizationId}/discounts": {
+      "get": {
+        "tags": [
+          "Alpha"
+        ],
+        "description": "Platform-only configuration directory. Explicit target organization; standard alpha pagination and case-insensitive name search. Includes archived configurations. Every item has executable=false; no checkout evaluation exists.",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "CurrentPage",
+            "in": "query",
+            "schema": {
+              "maximum": 1000000,
+              "minimum": 1,
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "PageSize",
+            "in": "query",
+            "schema": {
+              "maximum": 100,
+              "minimum": 1,
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "SearchString",
+            "in": "query",
+            "schema": {
+              "maxLength": 100,
+              "minLength": 0,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeOfDataListResponseOfDiscountSummary"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Alpha"
+        ],
+        "description": "Create Draft configuration only. Benefit.type selects one of 20 typed schemas. Monetary integers are organization currency minor units; percentages are integer basis points. Omitted optional sections use unrestricted defaults. No discount is applied. Requires UUID Idempotency-Key.",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfigurationInput"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfigurationInput"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfigurationInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeOfDiscountView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/alpha/organizations/{organizationId}/discounts/{id}": {
+      "get": {
+        "tags": [
+          "Alpha"
+        ],
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeOfDiscountView"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Alpha"
+        ],
+        "description": "Replace the complete configuration with expectedRevision. Omitted optional sections clear previous restrictions. Saving returns lifecycle to Draft. Archived configurations cannot change. Does not update organization-wide exclusions.",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateInput"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateInput"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeOfDiscountView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/alpha/organizations/{organizationId}/discounts/{id}/lifecycle": {
+      "post": {
+        "tags": [
+          "Alpha"
+        ],
+        "description": "Explicit revision-controlled draft/configured/paused/archived lifecycle. Configured means configuration marked complete, never live/executable. Archive is terminal and preserves history/references. No hard-delete endpoint exists.",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LifecycleInput"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LifecycleInput"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/LifecycleInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeOfDiscountView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/alpha/organizations/{organizationId}/discounts/{id}/versions": {
+      "get": {
+        "tags": [
+          "Alpha"
+        ],
+        "description": "Immutable configuration and lifecycle snapshots, newest revision first. Standard page bounds; searchString is not supported on history.",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "CurrentPage",
+            "in": "query",
+            "schema": {
+              "maximum": 1000000,
+              "minimum": 1,
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "PageSize",
+            "in": "query",
+            "schema": {
+              "maximum": 100,
+              "minimum": 1,
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "SearchString",
+            "in": "query",
+            "schema": {
+              "maxLength": 100,
+              "minLength": 0,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeOfDataListResponseOfVersionView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/alpha/organizations/{organizationId}/discount-product-exclusions": {
+      "get": {
+        "tags": [
+          "Alpha"
+        ],
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeOfPolicyView"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Alpha"
+        ],
+        "description": "Independently replace global product exclusions using expectedRevision (0 for absent policy). Up to 500 distinct product IDs in the target organization. Empty array explicitly clears. Future cart allocation must honor exclusions; nothing is applied in this phase.",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PolicyInput"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PolicyInput"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/PolicyInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeOfPolicyView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/alpha/organizations/{organizationId}/discount-product-exclusions/versions": {
+      "get": {
+        "tags": [
+          "Alpha"
+        ],
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "CurrentPage",
+            "in": "query",
+            "schema": {
+              "maximum": 1000000,
+              "minimum": 1,
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "PageSize",
+            "in": "query",
+            "schema": {
+              "maximum": 100,
+              "minimum": 1,
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "SearchString",
+            "in": "query",
+            "schema": {
+              "maxLength": 100,
+              "minLength": 0,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeOfDataListResponseOfPolicyVersionView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/auth/login": {
       "post": {
         "tags": [
@@ -7183,6 +8158,24 @@
           }
         }
       },
+      "ApplicationRules": {
+        "type": "object",
+        "properties": {
+          "method": {
+            "pattern": "^(manual|automatic|coupon|approval)$",
+            "type": "string"
+          },
+          "coupon": {
+            "maxLength": 64,
+            "minLength": 0,
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
       "AssignmentInput": {
         "required": [
           "storeIds",
@@ -7219,6 +8212,688 @@
             "format": "uuid"
           }
         }
+      },
+      "Audience": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "pattern": "^(everyone|first-purchase|group|birthday|employee|student|subscriber|reengagement)$",
+            "type": "string"
+          },
+          "reference": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EligibilityReference"
+              }
+            ]
+          },
+          "notes": {
+            "maxLength": 1000,
+            "minLength": 0,
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "Availability": {
+        "type": "object",
+        "properties": {
+          "storeIds": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "channel": {
+            "pattern": "^(both|pos|ecommerce)$",
+            "type": "string"
+          },
+          "startsAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "ISO instant with explicit UTC offset or Z; offset-free datetime-local strings are rejected.",
+            "format": "date-time"
+          },
+          "endsAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "ISO instant with explicit UTC offset or Z; offset-free datetime-local strings are rejected.",
+            "format": "date-time"
+          },
+          "timeZone": {
+            "maxLength": 100,
+            "minLength": 0,
+            "type": "string"
+          },
+          "weekdays": {
+            "maxItems": 7,
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          "dailyStart": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "time"
+          },
+          "dailyEnd": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "time"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Benefit": {
+        "required": [
+          "type"
+        ],
+        "type": "object",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/BenefitPercentage"
+          },
+          {
+            "$ref": "#/components/schemas/BenefitFixedItem"
+          },
+          {
+            "$ref": "#/components/schemas/BenefitFixedCart"
+          },
+          {
+            "$ref": "#/components/schemas/BenefitSpecialPrice"
+          },
+          {
+            "$ref": "#/components/schemas/BenefitQuantityTiers"
+          },
+          {
+            "$ref": "#/components/schemas/BenefitSpendTiers"
+          },
+          {
+            "$ref": "#/components/schemas/BenefitGraduated"
+          },
+          {
+            "$ref": "#/components/schemas/BenefitThreshold"
+          },
+          {
+            "$ref": "#/components/schemas/BenefitBundle"
+          },
+          {
+            "$ref": "#/components/schemas/BenefitMixMatch"
+          },
+          {
+            "$ref": "#/components/schemas/BenefitBuyGet"
+          },
+          {
+            "$ref": "#/components/schemas/BenefitSecondItem"
+          },
+          {
+            "$ref": "#/components/schemas/BenefitCheapest"
+          },
+          {
+            "$ref": "#/components/schemas/BenefitFreeGift"
+          },
+          {
+            "$ref": "#/components/schemas/BenefitCrossCategory"
+          },
+          {
+            "$ref": "#/components/schemas/BenefitNextVoucher"
+          },
+          {
+            "$ref": "#/components/schemas/BenefitShipping"
+          },
+          {
+            "$ref": "#/components/schemas/BenefitCashback"
+          },
+          {
+            "$ref": "#/components/schemas/BenefitLoyalty"
+          },
+          {
+            "$ref": "#/components/schemas/BenefitSubscription"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "type",
+          "mapping": {
+            "percentage": "#/components/schemas/BenefitPercentage",
+            "fixed-item": "#/components/schemas/BenefitFixedItem",
+            "fixed-cart": "#/components/schemas/BenefitFixedCart",
+            "special-price": "#/components/schemas/BenefitSpecialPrice",
+            "quantity-tier": "#/components/schemas/BenefitQuantityTiers",
+            "spend-tier": "#/components/schemas/BenefitSpendTiers",
+            "graduated": "#/components/schemas/BenefitGraduated",
+            "threshold": "#/components/schemas/BenefitThreshold",
+            "bundle": "#/components/schemas/BenefitBundle",
+            "mix-match": "#/components/schemas/BenefitMixMatch",
+            "buy-get": "#/components/schemas/BenefitBuyGet",
+            "second-item": "#/components/schemas/BenefitSecondItem",
+            "cheapest": "#/components/schemas/BenefitCheapest",
+            "free-gift": "#/components/schemas/BenefitFreeGift",
+            "cross-category": "#/components/schemas/BenefitCrossCategory",
+            "next-voucher": "#/components/schemas/BenefitNextVoucher",
+            "shipping": "#/components/schemas/BenefitShipping",
+            "cashback": "#/components/schemas/BenefitCashback",
+            "loyalty": "#/components/schemas/BenefitLoyalty",
+            "subscription": "#/components/schemas/BenefitSubscription"
+          }
+        }
+      },
+      "BenefitBundle": {
+        "required": [
+          "quantity",
+          "priceMinor"
+        ],
+        "properties": {
+          "type": {
+            "enum": [
+              "bundle"
+            ],
+            "type": "string"
+          },
+          "quantity": {
+            "maximum": 1000000,
+            "minimum": 1,
+            "type": "integer",
+            "format": "int32"
+          },
+          "priceMinor": {
+            "maximum": 10000000000,
+            "minimum": 1,
+            "type": "integer",
+            "format": "int64"
+          },
+          "composition": {
+            "pattern": "^(any|one-each)$",
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "BenefitBuyGet": {
+        "required": [
+          "buyQuantity",
+          "rewardQuantity"
+        ],
+        "properties": {
+          "type": {
+            "enum": [
+              "buy-get"
+            ],
+            "type": "string"
+          },
+          "buyQuantity": {
+            "maximum": 1000000,
+            "minimum": 1,
+            "type": "integer",
+            "format": "int32"
+          },
+          "rewardQuantity": {
+            "maximum": 1000000,
+            "minimum": 1,
+            "type": "integer",
+            "format": "int32"
+          },
+          "reward": {
+            "$ref": "#/components/schemas/Value"
+          },
+          "selection": {
+            "pattern": "^(cheapest|most-expensive|customer)$",
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "BenefitCashback": {
+        "properties": {
+          "type": {
+            "enum": [
+              "cashback"
+            ],
+            "type": "string"
+          },
+          "value": {
+            "$ref": "#/components/schemas/Value"
+          },
+          "destination": {
+            "pattern": "^(store-credit|external)$",
+            "type": "string"
+          },
+          "delayDays": {
+            "maximum": 3650,
+            "minimum": 0,
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
+      "BenefitCheapest": {
+        "required": [
+          "buyQuantity",
+          "rewardQuantity",
+          "basisPoints"
+        ],
+        "properties": {
+          "type": {
+            "enum": [
+              "cheapest"
+            ],
+            "type": "string"
+          },
+          "buyQuantity": {
+            "maximum": 1000000,
+            "minimum": 1,
+            "type": "integer",
+            "format": "int32"
+          },
+          "rewardQuantity": {
+            "maximum": 1000000,
+            "minimum": 1,
+            "type": "integer",
+            "format": "int32"
+          },
+          "basisPoints": {
+            "maximum": 10000,
+            "minimum": 1,
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
+      "BenefitCrossCategory": {
+        "required": [
+          "buyQuantity",
+          "rewardQuantity"
+        ],
+        "properties": {
+          "type": {
+            "enum": [
+              "cross-category"
+            ],
+            "type": "string"
+          },
+          "buyQuantity": {
+            "maximum": 1000000,
+            "minimum": 1,
+            "type": "integer",
+            "format": "int32"
+          },
+          "rewardQuantity": {
+            "maximum": 1000000,
+            "minimum": 1,
+            "type": "integer",
+            "format": "int32"
+          },
+          "reward": {
+            "$ref": "#/components/schemas/Value"
+          },
+          "selection": {
+            "pattern": "^(cheapest|most-expensive|customer)$",
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "BenefitFixedCart": {
+        "required": [
+          "amountMinor"
+        ],
+        "properties": {
+          "type": {
+            "enum": [
+              "fixed-cart"
+            ],
+            "type": "string"
+          },
+          "amountMinor": {
+            "maximum": 10000000000,
+            "minimum": 1,
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false
+      },
+      "BenefitFixedItem": {
+        "required": [
+          "amountMinor"
+        ],
+        "properties": {
+          "type": {
+            "enum": [
+              "fixed-item"
+            ],
+            "type": "string"
+          },
+          "amountMinor": {
+            "maximum": 10000000000,
+            "minimum": 1,
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false
+      },
+      "BenefitFreeGift": {
+        "required": [
+          "rewardQuantity"
+        ],
+        "properties": {
+          "type": {
+            "enum": [
+              "free-gift"
+            ],
+            "type": "string"
+          },
+          "rewardQuantity": {
+            "maximum": 1000000,
+            "minimum": 1,
+            "type": "integer",
+            "format": "int32"
+          },
+          "selection": {
+            "pattern": "^(customer|cheapest)$",
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "BenefitGraduated": {
+        "required": [
+          "tiers"
+        ],
+        "properties": {
+          "type": {
+            "enum": [
+              "graduated"
+            ],
+            "type": "string"
+          },
+          "tiers": {
+            "maxItems": 10,
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QuantityTier"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "BenefitLoyalty": {
+        "required": [
+          "points",
+          "amountMinor"
+        ],
+        "properties": {
+          "type": {
+            "enum": [
+              "loyalty"
+            ],
+            "type": "string"
+          },
+          "points": {
+            "maximum": 1000000,
+            "minimum": 1,
+            "type": "integer",
+            "format": "int32"
+          },
+          "amountMinor": {
+            "maximum": 10000000000,
+            "minimum": 1,
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false
+      },
+      "BenefitMixMatch": {
+        "required": [
+          "quantity",
+          "priceMinor"
+        ],
+        "properties": {
+          "type": {
+            "enum": [
+              "mix-match"
+            ],
+            "type": "string"
+          },
+          "quantity": {
+            "maximum": 1000000,
+            "minimum": 1,
+            "type": "integer",
+            "format": "int32"
+          },
+          "priceMinor": {
+            "maximum": 10000000000,
+            "minimum": 1,
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false
+      },
+      "BenefitNextVoucher": {
+        "required": [
+          "validDays"
+        ],
+        "properties": {
+          "type": {
+            "enum": [
+              "next-voucher"
+            ],
+            "type": "string"
+          },
+          "value": {
+            "$ref": "#/components/schemas/Value"
+          },
+          "validDays": {
+            "maximum": 3650,
+            "minimum": 1,
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
+      "BenefitPercentage": {
+        "required": [
+          "basisPoints"
+        ],
+        "properties": {
+          "type": {
+            "enum": [
+              "percentage"
+            ],
+            "type": "string"
+          },
+          "basisPoints": {
+            "maximum": 10000,
+            "minimum": 1,
+            "type": "integer",
+            "format": "int32"
+          },
+          "level": {
+            "pattern": "^(item|cart)$",
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "BenefitQuantityTiers": {
+        "required": [
+          "tiers"
+        ],
+        "properties": {
+          "type": {
+            "enum": [
+              "quantity-tier"
+            ],
+            "type": "string"
+          },
+          "tiers": {
+            "maxItems": 10,
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QuantityTier"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "BenefitSecondItem": {
+        "required": [
+          "basisPoints"
+        ],
+        "properties": {
+          "type": {
+            "enum": [
+              "second-item"
+            ],
+            "type": "string"
+          },
+          "basisPoints": {
+            "maximum": 10000,
+            "minimum": 1,
+            "type": "integer",
+            "format": "int32"
+          },
+          "selection": {
+            "pattern": "^(cheaper|second-scanned)$",
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "BenefitShipping": {
+        "properties": {
+          "type": {
+            "enum": [
+              "shipping"
+            ],
+            "type": "string"
+          },
+          "value": {
+            "$ref": "#/components/schemas/Value"
+          }
+        },
+        "additionalProperties": false
+      },
+      "BenefitSpecialPrice": {
+        "required": [
+          "priceMinor"
+        ],
+        "properties": {
+          "type": {
+            "enum": [
+              "special-price"
+            ],
+            "type": "string"
+          },
+          "priceMinor": {
+            "maximum": 10000000000,
+            "minimum": 1,
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false
+      },
+      "BenefitSpendTiers": {
+        "required": [
+          "tiers"
+        ],
+        "properties": {
+          "type": {
+            "enum": [
+              "spend-tier"
+            ],
+            "type": "string"
+          },
+          "tiers": {
+            "maxItems": 10,
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SpendTier"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "BenefitSubscription": {
+        "required": [
+          "basisPoints",
+          "cycles"
+        ],
+        "properties": {
+          "type": {
+            "enum": [
+              "subscription"
+            ],
+            "type": "string"
+          },
+          "basisPoints": {
+            "maximum": 10000,
+            "minimum": 1,
+            "type": "integer",
+            "format": "int32"
+          },
+          "cycles": {
+            "maximum": 1200,
+            "minimum": 1,
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
+      "BenefitThreshold": {
+        "required": [
+          "thresholdMinor",
+          "basisPoints"
+        ],
+        "properties": {
+          "type": {
+            "enum": [
+              "threshold"
+            ],
+            "type": "string"
+          },
+          "thresholdMinor": {
+            "maximum": 10000000000,
+            "minimum": 1,
+            "type": "integer",
+            "format": "int64"
+          },
+          "basisPoints": {
+            "maximum": 10000,
+            "minimum": 1,
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
       },
       "CartRequest": {
         "type": "object",
@@ -7279,6 +8954,131 @@
             "format": "double"
           }
         }
+      },
+      "Combination": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "pattern": "^(exclusive|best|combinable)$",
+            "type": "string"
+          },
+          "groups": {
+            "maxItems": 5,
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "calculationOrder": {
+            "pattern": "^(product-first|cart-first)$",
+            "type": "string"
+          },
+          "priority": {
+            "maximum": 1000000,
+            "minimum": 0,
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Conditions": {
+        "type": "object",
+        "properties": {
+          "minimumSpendMinor": {
+            "maximum": 10000000000,
+            "minimum": 1,
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int64"
+          },
+          "minimumQuantity": {
+            "maximum": 1000000,
+            "minimum": 1,
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "maximumSavingMinor": {
+            "maximum": 10000000000,
+            "minimum": 1,
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int64"
+          },
+          "excludedItemsCountForMinimum": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ConfigurationInput": {
+        "required": [
+          "name",
+          "benefit"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "maxLength": 100,
+            "minLength": 0,
+            "type": "string"
+          },
+          "description": {
+            "maxLength": 1000,
+            "minLength": 0,
+            "type": "string"
+          },
+          "currency": {
+            "maxLength": 3,
+            "minLength": 0,
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "benefit": {
+            "$ref": "#/components/schemas/Benefit"
+          },
+          "qualifying": {
+            "$ref": "#/components/schemas/Target"
+          },
+          "reward": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Target"
+              }
+            ]
+          },
+          "application": {
+            "$ref": "#/components/schemas/ApplicationRules"
+          },
+          "availability": {
+            "$ref": "#/components/schemas/Availability"
+          },
+          "conditions": {
+            "$ref": "#/components/schemas/Conditions"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/UsageLimits"
+          },
+          "audience": {
+            "$ref": "#/components/schemas/Audience"
+          },
+          "combination": {
+            "$ref": "#/components/schemas/Combination"
+          }
+        },
+        "additionalProperties": false
       },
       "CustomerRequest": {
         "required": [
@@ -7356,6 +9156,47 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/CategoryView"
+            }
+          },
+          "totalCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "currentPage": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "pageSize": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "DataListResponseOfDiscountSummary": {
+        "required": [
+          "items",
+          "totalCount",
+          "currentPage",
+          "pageSize"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DiscountSummary"
             }
           },
           "totalCount": {
@@ -7476,6 +9317,47 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/OrganizationView"
+            }
+          },
+          "totalCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "currentPage": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "pageSize": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "DataListResponseOfPolicyVersionView": {
+        "required": [
+          "items",
+          "totalCount",
+          "currentPage",
+          "pageSize"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PolicyVersionView"
             }
           },
           "totalCount": {
@@ -7668,6 +9550,47 @@
           }
         }
       },
+      "DataListResponseOfVersionView": {
+        "required": [
+          "items",
+          "totalCount",
+          "currentPage",
+          "pageSize"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VersionView"
+            }
+          },
+          "totalCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "currentPage": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "pageSize": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
       "DayCloseRequest": {
         "type": "object",
         "properties": {
@@ -7701,6 +9624,97 @@
             "maxLength": 300,
             "minLength": 0,
             "type": "string"
+          }
+        }
+      },
+      "DiscountSummary": {
+        "required": [
+          "id",
+          "organizationId",
+          "name",
+          "type",
+          "currency",
+          "state",
+          "revision",
+          "executable"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "organizationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "executable": {
+            "type": "boolean"
+          }
+        }
+      },
+      "DiscountView": {
+        "required": [
+          "id",
+          "organizationId",
+          "state",
+          "revision",
+          "configuration",
+          "readiness",
+          "globalExclusionRevision",
+          "createdAt",
+          "updatedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "organizationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "configuration": {
+            "$ref": "#/components/schemas/ConfigurationInput"
+          },
+          "readiness": {
+            "$ref": "#/components/schemas/Readiness"
+          },
+          "globalExclusionRevision": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
@@ -7993,6 +10007,32 @@
           }
         }
       },
+      "EligibilityReference": {
+        "required": [
+          "provider",
+          "subjectType",
+          "externalId"
+        ],
+        "type": "object",
+        "properties": {
+          "provider": {
+            "maxLength": 64,
+            "minLength": 0,
+            "type": "string"
+          },
+          "subjectType": {
+            "maxLength": 100,
+            "minLength": 0,
+            "type": "string"
+          },
+          "externalId": {
+            "maxLength": 100,
+            "minLength": 0,
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
       "EnvelopeOfAccountView": {
         "required": [
           "success",
@@ -8071,6 +10111,32 @@
           }
         }
       },
+      "EnvelopeOfDataListResponseOfDiscountSummary": {
+        "required": [
+          "success",
+          "data",
+          "message"
+        ],
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean"
+          },
+          "data": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DataListResponseOfDiscountSummary"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
       "EnvelopeOfDataListResponseOfDraftView": {
         "required": [
           "success",
@@ -8141,6 +10207,32 @@
               },
               {
                 "$ref": "#/components/schemas/DataListResponseOfOrganizationView"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "EnvelopeOfDataListResponseOfPolicyVersionView": {
+        "required": [
+          "success",
+          "data",
+          "message"
+        ],
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean"
+          },
+          "data": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DataListResponseOfPolicyVersionView"
               }
             ]
           },
@@ -8253,6 +10345,58 @@
           }
         }
       },
+      "EnvelopeOfDataListResponseOfVersionView": {
+        "required": [
+          "success",
+          "data",
+          "message"
+        ],
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean"
+          },
+          "data": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DataListResponseOfVersionView"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "EnvelopeOfDiscountView": {
+        "required": [
+          "success",
+          "data",
+          "message"
+        ],
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean"
+          },
+          "data": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DiscountView"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
       "EnvelopeOfDraftView": {
         "required": [
           "success",
@@ -8322,6 +10466,32 @@
               },
               {
                 "$ref": "#/components/schemas/OrganizationView"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "EnvelopeOfPolicyView": {
+        "required": [
+          "success",
+          "data",
+          "message"
+        ],
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean"
+          },
+          "data": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PolicyView"
               }
             ]
           },
@@ -8488,6 +10658,25 @@
       "IFormFile": {
         "type": "string",
         "format": "binary"
+      },
+      "LifecycleInput": {
+        "required": [
+          "state"
+        ],
+        "type": "object",
+        "properties": {
+          "expectedRevision": {
+            "maximum": 9223372036854776000,
+            "minimum": 1,
+            "type": "integer",
+            "format": "int64"
+          },
+          "state": {
+            "pattern": "^(draft|configured|paused|archived)$",
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
       },
       "LineRequest": {
         "type": "object",
@@ -8782,6 +10971,84 @@
           "pin": {
             "pattern": "^\\d{6,12}$",
             "type": "string"
+          }
+        }
+      },
+      "PolicyInput": {
+        "required": [
+          "productIds"
+        ],
+        "type": "object",
+        "properties": {
+          "expectedRevision": {
+            "maximum": 9223372036854776000,
+            "minimum": 0,
+            "type": "integer",
+            "format": "int64"
+          },
+          "productIds": {
+            "maxItems": 500,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "PolicyVersionView": {
+        "required": [
+          "revision",
+          "productIds",
+          "actorId",
+          "createdAt"
+        ],
+        "type": "object",
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "productIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "actorId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "PolicyView": {
+        "required": [
+          "organizationId",
+          "revision",
+          "productIds"
+        ],
+        "type": "object",
+        "properties": {
+          "organizationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "productIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         }
       },
@@ -9085,6 +11352,24 @@
           }
         }
       },
+      "QuantityTier": {
+        "required": [
+          "minimumQuantity"
+        ],
+        "type": "object",
+        "properties": {
+          "minimumQuantity": {
+            "maximum": 1000000,
+            "minimum": 1,
+            "type": "integer",
+            "format": "int32"
+          },
+          "value": {
+            "$ref": "#/components/schemas/Value"
+          }
+        },
+        "additionalProperties": false
+      },
       "QuoteInput": {
         "required": [
           "currency",
@@ -9215,6 +11500,28 @@
               "string"
             ],
             "format": "int64"
+          }
+        }
+      },
+      "Readiness": {
+        "required": [
+          "configurationReady",
+          "executable",
+          "blockers"
+        ],
+        "type": "object",
+        "properties": {
+          "configurationReady": {
+            "type": "boolean"
+          },
+          "executable": {
+            "type": "boolean"
+          },
+          "blockers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
@@ -9489,6 +11796,24 @@
           }
         }
       },
+      "SpendTier": {
+        "required": [
+          "minimumSpendMinor"
+        ],
+        "type": "object",
+        "properties": {
+          "minimumSpendMinor": {
+            "maximum": 10000000000,
+            "minimum": 1,
+            "type": "integer",
+            "format": "int64"
+          },
+          "value": {
+            "$ref": "#/components/schemas/Value"
+          }
+        },
+        "additionalProperties": false
+      },
       "StockRequest": {
         "required": [
           "reason"
@@ -9698,12 +12023,105 @@
         "type": "string",
         "format": "binary"
       },
+      "Target": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "pattern": "^(all|categories|products)$",
+            "type": "string"
+          },
+          "categoryIds": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "productIds": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "excludedCategoryIds": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "excludedProductIds": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
       "TaxMode": {
         "type": "integer",
         "default": 0
       },
       "TenderType": {
         "type": "integer"
+      },
+      "UpdateInput": {
+        "required": [
+          "configuration"
+        ],
+        "type": "object",
+        "properties": {
+          "expectedRevision": {
+            "maximum": 9223372036854776000,
+            "minimum": 1,
+            "type": "integer",
+            "format": "int64"
+          },
+          "configuration": {
+            "$ref": "#/components/schemas/ConfigurationInput"
+          }
+        },
+        "additionalProperties": false
+      },
+      "UsageLimits": {
+        "type": "object",
+        "properties": {
+          "totalUses": {
+            "maximum": 1000000,
+            "minimum": 1,
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "usesPerCustomer": {
+            "maximum": 1000000,
+            "minimum": 1,
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "applicationsPerSale": {
+            "maximum": 1000000,
+            "minimum": 1,
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
       },
       "UserRequest": {
         "required": [
@@ -9737,6 +12155,64 @@
       },
       "UserRole": {
         "type": "integer"
+      },
+      "Value": {
+        "type": "object",
+        "properties": {
+          "method": {
+            "pattern": "^(free|percentage|amount|price)$",
+            "type": "string"
+          },
+          "basisPoints": {
+            "maximum": 10000,
+            "minimum": 0,
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "amountMinor": {
+            "maximum": 10000000000,
+            "minimum": 0,
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false
+      },
+      "VersionView": {
+        "required": [
+          "revision",
+          "state",
+          "configuration",
+          "actorId",
+          "createdAt"
+        ],
+        "type": "object",
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "state": {
+            "type": "string"
+          },
+          "configuration": {
+            "$ref": "#/components/schemas/ConfigurationInput"
+          },
+          "actorId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
       }
     },
     "securitySchemes": {

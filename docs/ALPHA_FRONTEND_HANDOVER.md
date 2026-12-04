@@ -369,3 +369,47 @@ repository needs separate retirement/migration; its legacy Cashier-creation and
 financial workflow must not be treated as current alpha acceptance. Frontend
 source was not changed. See the inventory for consumer questions and
 ALPHA_VALIDATION.md for actual checks and limits.
+
+## Persisted discount configuration backend (2026-12-04)
+
+The frontend preview remains unsaved until separately integrated. Its exported
+JSON is not accepted directly. Use the complete [discount DTO/API mapping and
+examples](ALPHA_DISCOUNTS.md), plus generated OpenAPI: twenty explicit
+`benefit.type` variants replace the preview's values dictionary. The new API is
+PlatformAdmin-only for every read/write; never expose it to other personas or
+infer target scope from the platform account's home organization.
+
+Add only the nine exact organization-scoped methods listed in the contract to
+the server proxy allowlist. Use the existing alpha client, server-held session,
+no-store/origin protections and UUID idempotency. Load directory/detail and the
+independent exclusion policy; show persisted revisions rather than preview
+flags. Create starts Draft revision 1. Edit sends
+`{expectedRevision,configuration}` as full replacement; disabled optional rules
+must be omitted/reset to defaults so old restrictions clear. Global exclusions
+use a separate PUT with their own revision (0 before first save), payload/key
+and independent success/failure handling. Saving a discount never saves them.
+
+Map money/percent decimal strings exactly to integer minor units/basis points,
+reject excess precision and use the actual organization currency. Keep selected
+category/product/store IDs, discard RecordChoice names. `target` maps qualifying;
+reward stays separate for reward-bearing structures. Group audience needs a
+structured provider/subjectType/externalId selection; notes alone are not proof.
+Map weekdays Mon–Sun to 1–6,0; convert datetime-local with the chosen IANA zone
+to an explicit offset instant, rejecting ambiguous/nonexistent choices until
+resolved. Server rejects offset-free instants and overnight windows.
+
+Render lifecycle draft/configured/paused/archived independently from readiness.
+Configured means marked complete for administrative review, never enabled/live.
+Always show that execution is unavailable; surface stable integration blocker
+codes. There is no redemption counter, discount evaluation, issuance, payout,
+shipping, loyalty or subscription capability. Archive preserves history and is
+terminal; no DELETE action exists. Handle field-specific 400 errors and 409 by
+keeping form values, fetching current state and explicit reconciliation; do not
+blindly retry under a new revision. Same-key success is a historical snapshot;
+refetch detail after changes, including global exclusions that can change
+readiness without changing the offer revision.
+
+Deploy `20261203220348_AlphaDiscountConfiguration` before enabling management.
+No frontend source was modified and no operational migration/data mutation was
+run. Preserve all existing cashier quote/review/save/complete flows unchanged;
+never call discount configuration endpoints as part of operational checkout.

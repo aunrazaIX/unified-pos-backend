@@ -62,10 +62,35 @@ builder.Services.AddRateLimiter(options =>
 });
 builder.Services.AddApplicationLayer();
 builder.Services.AddInfrastructureLayer(builder.Configuration);
-builder.Services.AddOpenApi(options => options.AddDocumentTransformer((document, context, ct) =>
+builder.Services.AddOpenApi(options =>
+{
+    options.AddSchemaTransformer((schema, context, ct) =>
+    {
+        if (context.JsonTypeInfo.Type == typeof(DateTimeOffset?) && context.JsonPropertyInfo?.AttributeProvider is System.Reflection.PropertyInfo property &&
+            property.DeclaringType == typeof(UnifiedPOS.Application.DTOs.DiscountDTO.Availability))
+        {
+            schema.Type = JsonSchemaType.String | JsonSchemaType.Null;
+            schema.Format = "date-time";
+            schema.Description = "ISO instant with explicit UTC offset or Z; offset-free datetime-local strings are rejected.";
+        }
+        if (context.JsonPropertyInfo?.AttributeProvider is System.Reflection.PropertyInfo numericProperty &&
+            numericProperty.DeclaringType?.DeclaringType == typeof(UnifiedPOS.Application.DTOs.DiscountDTO))
+        {
+            var numericType = Nullable.GetUnderlyingType(context.JsonTypeInfo.Type) ?? context.JsonTypeInfo.Type;
+            if (numericType == typeof(long) || numericType == typeof(int))
+            {
+                // Nullable numeric custom handling is not reflected by the default schema exporter.
+                schema.Type = JsonSchemaType.Integer;
+                if (Nullable.GetUnderlyingType(context.JsonTypeInfo.Type) != null) schema.Type |= JsonSchemaType.Null;
+                schema.Pattern = null;
+            }
+        }
+        return Task.CompletedTask;
+    });
+    options.AddDocumentTransformer((document, context, ct) =>
 {
     document.Info.Title = "Unified POS API";
-    document.Info.Description = "Alpha retail contracts are under /api/v1/alpha. Local completion records entered-price estimates, never processed gateway payments. PlatformAdmin can administer explicitly targeted organizations, stores, tenant accounts (roles 0-3) and catalog creation/review/eligible Pending deletion across organizations without impersonation. Owner/Admin can update their own organization and manage its stores, registers, Managers/Cashiers, assignments, products and reviews without a selected store. Tenant account escalation remains forbidden. ProductView.reviewStatus is independent of syncStatus. Existing tenant boundaries are preserved; cashier, inventory, financial and synchronization mutations remain prohibited for PlatformAdmin. Platform catalog review-queue GET requires organizationId. See docs/ALPHA_API.md for the role/action matrix, scopes, schemas and migration requirements. The current frontend supports alpha routes plus catalog review and password/session authentication. Other legacy routes remain for compatibility or uncertain consumers; publication here does not include them in the supported alpha flow. PIN login remains retired (410); offline sale replay remains disabled (503). See docs/ALPHA_ENDPOINT_INVENTORY.md for per-operation consumers and retention decisions.";
+    document.Info.Description = "Alpha retail contracts are under /api/v1/alpha. Local completion records entered-price estimates, never processed gateway payments. PlatformAdmin can administer explicitly targeted organizations, stores, tenant accounts (roles 0-3) and catalog creation/review/eligible Pending deletion across organizations without impersonation. Owner/Admin can update their own organization and manage its stores, registers, Managers/Cashiers, assignments, products and reviews without a selected store. Tenant account escalation remains forbidden. ProductView.reviewStatus is independent of syncStatus. Existing tenant boundaries are preserved; cashier, inventory, financial and synchronization mutations remain prohibited for PlatformAdmin. Platform catalog review-queue GET requires organizationId. See docs/ALPHA_API.md for the role/action matrix, scopes, schemas and migration requirements. The current frontend supports alpha routes plus catalog review and password/session authentication. Other legacy routes remain for compatibility or uncertain consumers; publication here does not include them in the supported alpha flow. PIN login remains retired (410); offline sale replay remains disabled (503). See docs/ALPHA_ENDPOINT_INVENTORY.md for per-operation consumers and retention decisions. Discount configuration is PlatformAdmin-only under explicit organization routes. All 20 typed benefits and independent global product exclusions are configuration-only: draft/configured/paused/archived lifecycle never enables execution. Quotes, drafts, completion, payments and inventory are unchanged. See docs/ALPHA_DISCOUNTS.md for DTOs, defaults, revisions, blockers and preview mapping.";
     document.Components ??= new OpenApiComponents();
     document.Components.SecuritySchemes ??= new Dictionary<string, IOpenApiSecurityScheme>();
     document.Components.SecuritySchemes["Bearer"] = new OpenApiSecurityScheme { Type = SecuritySchemeType.Http, Scheme = "bearer", BearerFormat = "JWT" };
@@ -73,7 +98,8 @@ builder.Services.AddOpenApi(options => options.AddDocumentTransformer((document,
     foreach (var path in document.Paths.Where(x => x.Key is "/api/v1/auth/login" or "/api/v1/auth/pin" or "/api/v1/auth/refresh" or "/health"))
         foreach (var operation in path.Value.Operations?.Values.AsEnumerable() ?? []) operation.Security = [];
     return Task.CompletedTask;
-}));
+});
+});
 builder.Services.AddOptions<BootstrapOptions>().Bind(builder.Configuration.GetSection("Bootstrap"))
     .Validate(options => options.IsValid(), "Bootstrap requires organization name, uppercase three-letter currency, owner username, and a password of 9–128 characters.")
     .Validate(options => !options.Enabled || builder.Environment.IsDevelopment() || options.AllowProduction,

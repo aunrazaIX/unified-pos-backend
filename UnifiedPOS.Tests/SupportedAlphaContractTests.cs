@@ -14,6 +14,15 @@ public class SupportedAlphaContractTests
     // Update only after reviewing the frontend and all five personas.
     public static TheoryData<string> SupportedOperations => new()
     {
+        "GET /api/v1/alpha/organizations/{organizationId}/discounts",
+        "POST /api/v1/alpha/organizations/{organizationId}/discounts",
+        "GET /api/v1/alpha/organizations/{organizationId}/discounts/{id}",
+        "PUT /api/v1/alpha/organizations/{organizationId}/discounts/{id}",
+        "POST /api/v1/alpha/organizations/{organizationId}/discounts/{id}/lifecycle",
+        "GET /api/v1/alpha/organizations/{organizationId}/discounts/{id}/versions",
+        "GET /api/v1/alpha/organizations/{organizationId}/discount-product-exclusions",
+        "PUT /api/v1/alpha/organizations/{organizationId}/discount-product-exclusions",
+        "GET /api/v1/alpha/organizations/{organizationId}/discount-product-exclusions/versions",
         "POST /api/v1/alpha/organizations/{organizationId}/stores/{storeId}/location-images",
         "DELETE /api/v1/alpha/organizations/{organizationId}/stores/{storeId}/location-images/{imageId}",
         "PUT /api/v1/alpha/organizations/{organizationId}/stores/{storeId}/google-maps",
@@ -82,6 +91,23 @@ public class SupportedAlphaContractTests
     {
         Assert.Contains(operation, ControllerOperations());
         Assert.Contains(operation, SnapshotOperations());
+    }
+
+    [Fact]
+    public void DiscountOpenApiDescribesEveryBenefitAndStrictNullableNumericAndInstantInputs()
+    {
+        using var stream = typeof(SupportedAlphaContractTests).Assembly.GetManifestResourceStream("Alpha.OpenApi.json")!;
+        using var document = JsonDocument.Parse(stream);
+        var schemas = document.RootElement.GetProperty("components").GetProperty("schemas");
+        var mapping = schemas.GetProperty("Benefit").GetProperty("discriminator").GetProperty("mapping");
+        var declared = typeof(UnifiedPOS.Application.DTOs.DiscountDTO.Benefit)
+            .GetCustomAttributes<System.Text.Json.Serialization.JsonDerivedTypeAttribute>().Select(x => (string)x.TypeDiscriminator!);
+        Assert.Equal(declared.Order(), mapping.EnumerateObject().Select(x => x.Name).Order());
+        var amountTypes = schemas.GetProperty("Value").GetProperty("properties").GetProperty("amountMinor").GetProperty("type").EnumerateArray().Select(x => x.GetString()).ToArray();
+        Assert.Contains("integer", amountTypes); Assert.DoesNotContain("string", amountTypes);
+        var instant = schemas.GetProperty("Availability").GetProperty("properties").GetProperty("startsAt");
+        Assert.Equal("date-time", instant.GetProperty("format").GetString());
+        Assert.Contains(instant.GetProperty("type").EnumerateArray(), item => item.GetString() == "string");
     }
 
     [Fact]

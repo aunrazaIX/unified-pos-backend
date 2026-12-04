@@ -392,3 +392,144 @@ UnifiedPOS.Tests/SupportedAlphaContractTests.cs and its embedded snapshot resour
 in the test project; UnifiedPOS.API/Program.cs schema description. All category
 implementation files from the preceding task remain present and unchanged by
 the endpoint audit.
+
+## Organization discount configuration (2026-12-04)
+
+Implemented configuration management only, as specified by the pasted backend
+request and the current sibling frontend preview. Full DTO/API/default/error,
+lifecycle/readiness, decimal-string mapping and frontend handover:
+[ALPHA_DISCOUNTS.md](ALPHA_DISCOUNTS.md). No frontend source, checkout/quote/draft/
+completion implementation, operational data or existing migration was changed.
+The model snapshot changed for the new additive migration.
+
+Changes:
+
+- Nine PlatformAdmin-only organization-scoped alpha endpoints for directory,
+  detail, create/full replacement, explicit configuration lifecycle, versions,
+  independent global exclusion read/replacement and policy history.
+- Twenty discriminated benefit DTOs with strict integer money/basis points,
+  bounded optional rules, explicit-offset schedules and field-specific errors.
+- Configuration and policy revisions, immutable version snapshots, audit events,
+  existing serializable/idempotency handling and tenant-composite reference FKs.
+  Archive is terminal; execution is always false and integration blockers are
+  machine-readable. No redemption/eligibility/allocation execution exists.
+- Existing product/store deletion preflights now recognize current discount
+  references; the pre-existing atomic whole-organization purge includes the new
+  dependent tables. Neither deletion nor purge was run against operational data.
+- Generated migration `20261203220348_AlphaDiscountConfiguration` and idempotent
+  `UnifiedPOS.Infrastructure/Databases/Migrations/AlphaDiscountConfiguration.sql`.
+  Up adds five tables, tenant alternate keys, constraints/indexes and revision
+  tokens. Down refuses to drop populated discount tables. No migration applied.
+
+Executed checks:
+
+```sh
+dotnet build UnifiedPOS.slnx --no-restore --disable-build-servers -m:1
+dotnet build UnifiedPOS.API --configuration Release --no-restore --disable-build-servers -m:1
+dotnet test UnifiedPOS.Tests --no-restore --disable-build-servers -m:1
+env DOTNET_ROOT=/opt/homebrew/opt/dotnet/libexec /Users/integrationxperts/.dotnet/tools/dotnet-ef migrations has-pending-model-changes --project UnifiedPOS.Infrastructure --startup-project UnifiedPOS.Infrastructure --no-build
+env DOTNET_ROOT=/opt/homebrew/opt/dotnet/libexec /Users/integrationxperts/.dotnet/tools/dotnet-ef migrations script AlphaStoreLocationMedia AlphaDiscountConfiguration --project UnifiedPOS.Infrastructure --startup-project UnifiedPOS.Infrastructure --no-build --idempotent --output UnifiedPOS.Infrastructure/Databases/Migrations/AlphaDiscountConfiguration.sql
+node scripts/audit-alpha-compatibility.mjs
+git diff --check
+```
+
+Results:
+
+- Debug solution and Release API builds passed, zero warnings/errors.
+- Full suite: **287 passed, 9 skipped, 0 failed (296 total)**. Initial failures in
+  new tests were assertion setup issues: exact base-exception assertions did
+  not admit FieldValidationException, and a deletion test loaded required
+  historical dependents before testing the parent persistence guard. Corrected
+  those new test assertions/fixtures and reran the full suite successfully.
+- Tests cover all 20 typed benefits through validation/serialization/persistence,
+  all tenant-role denials plus HTTP PlatformAdmin metadata, explicit target
+  organizations/foreign references, defaults/removal of optional rules/reward
+  references, global policy independence/precedence/history, currency/money/
+  percentages, tier bounds/order, coupons, schedules, idempotency/revisions,
+  archival/immutability, search/pagination and unchanged cashier quote totals/
+  draft completion with persisted discount configuration/global exclusions.
+- No pending EF model changes. EF CLI 10.0.12 warns that runtime is 10.0.14; no
+  unrelated package/tool upgrade was made.
+- Generated OpenAPI has **109 controller/health operations**, nine additions,
+  all 20 benefit discriminator mappings, strict nullable numeric schemas and
+  explicit-offset schedule descriptions. Export comparison against HEAD found
+  **every prior method/path contract and every prior DTO schema unchanged**.
+- Temporary localhost API ran with bootstrap disabled, ephemeral export-only JWT
+  settings and a nonconnecting export SQL configuration. Anonymous discount and
+  global-policy GETs returned 401 ProblemDetails/no-store. The API was stopped
+  in a finally block. No authenticated operational write or database access
+  occurred during schema export.
+- Current frontend compatibility: 28 allowlist patterns, 35 pattern/method pairs,
+  38 matching backend operation templates, zero missing; dedicated login,
+  refresh/logout preserved. Category GET is now adopted by the inspected
+  frontend. Discount management is still an unsaved preview and needs a separate
+  frontend integration using the documented mapping. Frontend git status clean.
+- Diff whitespace check passed. No financial acceptance runner was executed.
+
+Limitations/rollout: POS_TEST_SQLSERVER is not configured, so the nine SQL Server
+integration tests were skipped. The new relational test targets a generated
+`UnifiedPOS_DiscountTest_*` database and covers migration, concurrent revision
+writers, foreign-reference/product-deletion constraints, immutable history and
+atomic tenant purge. These behaviors were not established against SQL Server in
+this run; unit/InMemory/model tests do not substitute for it. Apply/review the
+migration and run disposable SQL checks before enabling frontend management.
+The currently running development API/database was not restarted or migrated by
+this feature. All configurations remain non-executable until separately approved
+application, eligibility and integration work exists.
+
+Main implementation files: AlphaController.Discounts.cs; DiscountDTO.cs;
+FieldValidationException.cs and ApiExceptionHandler.cs; AlphaService.Discounts.cs;
+DiscountValidation.cs/DiscountTargeting.cs; five Discount* domain entities;
+POSContext.Discounts.cs and persistence guard; AlphaRepository.Discounts.cs,
+repository/service interfaces, dependency preflights and organization cleanup;
+new migration/designer/snapshot/SQL; DiscountConfigurationTests.cs,
+DiscountValidationTests.cs, DiscountRelationalTests.cs and supported contract
+regressions. API/handover/inventory/OpenAPI and this validation log were updated.
+
+## Discount migration applied to local and remote (2026-12-04)
+
+On the user's subsequent explicit instruction to apply the migration to both
+configured environments, applied `20261203220348_AlphaDiscountConfiguration` to:
+
+| Target | Server | Database | Verified result |
+|---|---|---|---|
+| Local | 127.0.0.1:1433 | UnifiedPOS | Migration recorded, five discount tables present, no pending migrations |
+| Remote | 103.86.53.213:35536 | UnifiedPOS | Migration recorded, five discount tables present, no pending migrations |
+
+Before application, both databases had
+`20261202155533_AlphaStoreLocationMedia` as the last applied migration and only
+the discount migration pending. Built Infrastructure and a temporary migration
+runner, using the same Infrastructure configuration and EF migrator. The runner
+refused unexpected migration plans and migrated only through the named target.
+Local application and verification completed before remote application.
+
+Started the preserved local Colima loyalty VM and existing
+tristar-loyalty-local-sqlserver-1 container; existing data/volumes were retained.
+The initial remote configured credentials were rejected; the user supplied an
+explicit remote connection source for this operation. It was used only in the
+migration process environment, not saved in repository/app configuration or
+this report. Existing local API credentials connected after SQL Server became
+ready. No credentials were extracted from container environment or reset.
+
+Both migration operations returned success and were verified against EF history
+and the five expected sys.tables entries. No database reset, business-record
+purge, financial operation, bootstrap or application deployment/restart was
+performed. This supersedes the implementation-time "not applied" status above;
+the nine skipped disposable-SQL integration tests remain a separate limitation.
+
+## Local API switched to remote database (2026-12-04)
+
+On explicit user instruction, changed the API appsettings POSConnection target
+to remote SQL Server 103.86.53.213:35536, database UnifiedPOS. The supplied
+credentials were saved only in the API's existing User Secrets credential keys;
+no password was added to repository configuration or this report. Development
+configuration has no overriding connection string.
+
+The migration runner connected with this configuration and confirmed
+20261203220348_AlphaDiscountConfiguration is already the last applied migration,
+with no pending migrations; no additional schema operation was necessary.
+API build passed with zero warnings/errors and diff checks passed. Started the
+local API at http://127.0.0.1:57989 in Development with bootstrap explicitly
+disabled. Health returned 200 and anonymous alpha context 401. Health is only
+liveness; the separate SQL migration-history connection established remote
+database connectivity. No business mutations or frontend edits were performed.

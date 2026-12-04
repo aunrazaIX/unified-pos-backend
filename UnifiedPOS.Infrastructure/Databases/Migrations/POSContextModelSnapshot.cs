@@ -459,6 +459,286 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
                     b.ToTable("DayClose");
                 });
 
+            modelBuilder.Entity("UnifiedPOS.Domain.Entities.DiscountConfiguration", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ConfigurationJson")
+                        .IsRequired()
+                        .HasMaxLength(65536)
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Coupon")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<DateTime>("CreatedOn")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("nvarchar(3)");
+
+                    b.Property<DateTime>("ModifiedOn")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<long>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<byte[]>("Version")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrganizationId", "Coupon")
+                        .IsUnique()
+                        .HasFilter("[Coupon] IS NOT NULL");
+
+                    b.HasIndex("OrganizationId", "Name", "Id");
+
+                    b.ToTable("DiscountConfiguration", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_DiscountConfiguration_State", "[Revision] > 0 AND [State] IN ('draft','configured','paused','archived') AND ISJSON([ConfigurationJson]) = 1");
+                        });
+                });
+
+            modelBuilder.Entity("UnifiedPOS.Domain.Entities.DiscountConfigurationVersion", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ActorId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ConfigurationJson")
+                        .IsRequired()
+                        .HasMaxLength(65536)
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime>("CreatedOn")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("DiscountId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("ModifiedOn")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<long>("Revision")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<byte[]>("Version")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DiscountId", "OrganizationId");
+
+                    b.HasIndex("DiscountId", "Revision")
+                        .IsUnique();
+
+                    b.ToTable("DiscountConfigurationVersion", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_DiscountConfigurationVersion_Values", "[Revision] > 0 AND [State] IN ('draft','configured','paused','archived') AND ISJSON([ConfigurationJson]) = 1");
+                        });
+                });
+
+            modelBuilder.Entity("UnifiedPOS.Domain.Entities.DiscountExclusionPolicy", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedOn")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("ModifiedOn")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ProductIdsJson")
+                        .IsRequired()
+                        .HasMaxLength(20000)
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<long>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
+                    b.Property<byte[]>("Version")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrganizationId")
+                        .IsUnique();
+
+                    b.ToTable("DiscountExclusionPolicy", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_DiscountExclusionPolicy_Values", "[Revision] > 0 AND ISJSON([ProductIdsJson]) = 1");
+                        });
+                });
+
+            modelBuilder.Entity("UnifiedPOS.Domain.Entities.DiscountExclusionPolicyVersion", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ActorId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedOn")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("ModifiedOn")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("PolicyId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ProductIdsJson")
+                        .IsRequired()
+                        .HasMaxLength(20000)
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<long>("Revision")
+                        .HasColumnType("bigint");
+
+                    b.Property<byte[]>("Version")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PolicyId", "OrganizationId");
+
+                    b.HasIndex("PolicyId", "Revision")
+                        .IsUnique();
+
+                    b.ToTable("DiscountExclusionPolicyVersion", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_DiscountExclusionPolicyVersion_Values", "[Revision] > 0 AND ISJSON([ProductIdsJson]) = 1");
+                        });
+                });
+
+            modelBuilder.Entity("UnifiedPOS.Domain.Entities.DiscountReference", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("CategoryId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedOn")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("DiscountId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<DateTime>("ModifiedOn")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("PolicyId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("ProductId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("StoreId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte[]>("Version")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CategoryId", "OrganizationId");
+
+                    b.HasIndex("DiscountId", "OrganizationId");
+
+                    b.HasIndex("PolicyId", "OrganizationId");
+
+                    b.HasIndex("PolicyId", "ProductId")
+                        .IsUnique()
+                        .HasFilter("[PolicyId] IS NOT NULL AND [ProductId] IS NOT NULL");
+
+                    b.HasIndex("ProductId", "OrganizationId");
+
+                    b.HasIndex("StoreId", "OrganizationId");
+
+                    b.HasIndex("DiscountId", "Kind", "CategoryId")
+                        .IsUnique()
+                        .HasFilter("[DiscountId] IS NOT NULL AND [CategoryId] IS NOT NULL");
+
+                    b.HasIndex("DiscountId", "Kind", "ProductId")
+                        .IsUnique()
+                        .HasFilter("[DiscountId] IS NOT NULL AND [ProductId] IS NOT NULL");
+
+                    b.HasIndex("DiscountId", "Kind", "StoreId")
+                        .IsUnique()
+                        .HasFilter("[DiscountId] IS NOT NULL AND [StoreId] IS NOT NULL");
+
+                    b.ToTable("DiscountReference", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_DiscountReference_Shape", "(([DiscountId] IS NOT NULL AND [PolicyId] IS NULL AND [Kind] <> 'global-product') OR ([DiscountId] IS NULL AND [PolicyId] IS NOT NULL AND [Kind] = 'global-product')) AND (([ProductId] IS NOT NULL AND [CategoryId] IS NULL AND [StoreId] IS NULL AND [Kind] IN ('qualifying-product','qualifying-excluded-product','reward-product','reward-excluded-product','global-product')) OR ([CategoryId] IS NOT NULL AND [ProductId] IS NULL AND [StoreId] IS NULL AND [Kind] IN ('qualifying-category','qualifying-excluded-category','reward-category','reward-excluded-category')) OR ([StoreId] IS NOT NULL AND [ProductId] IS NULL AND [CategoryId] IS NULL AND [Kind] = 'store'))");
+                        });
+                });
+
             modelBuilder.Entity("UnifiedPOS.Domain.Entities.Location", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1574,6 +1854,77 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
                         .HasForeignKey("LocationId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("UnifiedPOS.Domain.Entities.DiscountConfiguration", b =>
+                {
+                    b.HasOne("UnifiedPOS.Domain.Entities.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("UnifiedPOS.Domain.Entities.DiscountConfigurationVersion", b =>
+                {
+                    b.HasOne("UnifiedPOS.Domain.Entities.DiscountConfiguration", null)
+                        .WithMany()
+                        .HasForeignKey("DiscountId", "OrganizationId")
+                        .HasPrincipalKey("Id", "OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("UnifiedPOS.Domain.Entities.DiscountExclusionPolicy", b =>
+                {
+                    b.HasOne("UnifiedPOS.Domain.Entities.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("UnifiedPOS.Domain.Entities.DiscountExclusionPolicyVersion", b =>
+                {
+                    b.HasOne("UnifiedPOS.Domain.Entities.DiscountExclusionPolicy", null)
+                        .WithMany()
+                        .HasForeignKey("PolicyId", "OrganizationId")
+                        .HasPrincipalKey("Id", "OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("UnifiedPOS.Domain.Entities.DiscountReference", b =>
+                {
+                    b.HasOne("UnifiedPOS.Domain.Entities.Category", null)
+                        .WithMany()
+                        .HasForeignKey("CategoryId", "OrganizationId")
+                        .HasPrincipalKey("Id", "OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("UnifiedPOS.Domain.Entities.DiscountConfiguration", null)
+                        .WithMany()
+                        .HasForeignKey("DiscountId", "OrganizationId")
+                        .HasPrincipalKey("Id", "OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("UnifiedPOS.Domain.Entities.DiscountExclusionPolicy", null)
+                        .WithMany()
+                        .HasForeignKey("PolicyId", "OrganizationId")
+                        .HasPrincipalKey("Id", "OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("UnifiedPOS.Domain.Entities.Product", null)
+                        .WithMany()
+                        .HasForeignKey("ProductId", "OrganizationId")
+                        .HasPrincipalKey("Id", "OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("UnifiedPOS.Domain.Entities.Location", null)
+                        .WithMany()
+                        .HasForeignKey("StoreId", "OrganizationId")
+                        .HasPrincipalKey("Id", "OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("UnifiedPOS.Domain.Entities.Location", b =>

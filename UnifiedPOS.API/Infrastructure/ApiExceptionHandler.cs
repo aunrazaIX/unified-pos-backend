@@ -21,6 +21,7 @@ public sealed class ApiExceptionHandler(ILogger<ApiExceptionHandler> logger, IPr
         else logger.LogWarning("Request rejected with status {Status}. TraceId: {TraceId}; Reason: {Reason}", status, context.TraceIdentifier, detail);
         context.Response.StatusCode = status;
         var extensions = new Dictionary<string, object?> { ["traceId"] = context.TraceIdentifier };
+        if (exception is FieldValidationException validation) extensions["errors"] = validation.Errors;
         if (exception is ProductConflictException conflict) extensions["similarProducts"] = conflict.SimilarProducts;
         return await problemDetails.TryWriteAsync(new ProblemDetailsContext
         {

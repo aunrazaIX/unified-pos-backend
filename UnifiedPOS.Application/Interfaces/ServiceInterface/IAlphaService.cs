@@ -1,10 +1,19 @@
 using UnifiedPOS.Application.Common;
 using static UnifiedPOS.Application.DTOs.AlphaDTO;
 using static UnifiedPOS.Application.DTOs.OrganizationDTO;
+using Discount = UnifiedPOS.Application.DTOs.DiscountDTO;
 namespace UnifiedPOS.Application.Interfaces.ServiceInterface;
 
 public interface IAlphaService
 {
+    Task<ResponseMessage> DiscountsAsync(Guid organizationId, Pagination page, CancellationToken ct);
+    Task<ResponseMessage> DiscountAsync(Guid organizationId, Guid id, CancellationToken ct);
+    Task<ResponseMessage> SaveDiscountAsync(Guid organizationId, Guid? id, Discount.ConfigurationInput model, long expectedRevision, string key, CancellationToken ct);
+    Task<ResponseMessage> DiscountLifecycleAsync(Guid organizationId, Guid id, Discount.LifecycleInput model, string key, CancellationToken ct);
+    Task<ResponseMessage> DiscountHistoryAsync(Guid organizationId, Guid id, Pagination page, CancellationToken ct);
+    Task<ResponseMessage> DiscountPolicyAsync(Guid organizationId, CancellationToken ct);
+    Task<ResponseMessage> SaveDiscountPolicyAsync(Guid organizationId, Discount.PolicyInput model, string key, CancellationToken ct);
+    Task<ResponseMessage> DiscountPolicyHistoryAsync(Guid organizationId, Pagination page, CancellationToken ct);
     Task<ResponseMessage> CategoriesAsync(Guid organizationId, Pagination page, CancellationToken ct);
     Task<ResponseMessage> UploadStoreImagesAsync(Guid organizationId, Guid storeId, IReadOnlyList<ImageUpload> files, string key, CancellationToken ct);
     Task<ResponseMessage> DeleteStoreImageAsync(Guid organizationId, Guid storeId, Guid imageId, string key, CancellationToken ct);
