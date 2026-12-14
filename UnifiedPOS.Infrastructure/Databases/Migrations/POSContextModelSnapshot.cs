@@ -307,11 +307,25 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
                         .HasMaxLength(1000)
                         .HasColumnType("nvarchar(1000)");
 
+                    b.Property<string>("PriceOverrideReason")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("PriceSource")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)")
+                        .HasDefaultValue("catalog");
+
                     b.Property<Guid>("ProductId")
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<int>("Quantity")
                         .HasColumnType("int");
+
+                    b.Property<long?>("ServerPriceCents")
+                        .HasColumnType("bigint");
 
                     b.Property<string>("Sku")
                         .IsRequired()
@@ -336,6 +350,8 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
 
                     b.ToTable("CheckoutDraftLine", null, t =>
                         {
+                            t.HasCheckConstraint("CK_CheckoutDraftLine_PriceSource", "[PriceSource] IN ('catalog','override') AND ([ServerPriceCents] IS NULL OR [ServerPriceCents] BETWEEN 0 AND 10000000000) AND ([PriceSource] = 'override' OR ([ServerPriceCents] IS NOT NULL AND [ServerPriceCents] = [UnitPriceCents]))");
+
                             t.HasCheckConstraint("CK_CheckoutDraftLine_Values", "[Quantity] BETWEEN 1 AND 999 AND [UnitPriceCents] BETWEEN 0 AND 10000000000");
                         });
                 });
@@ -1027,6 +1043,10 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
                     b.Property<DateTime>("CreatedOn")
                         .HasColumnType("datetime2");
 
+                    b.Property<string>("Currency")
+                        .HasMaxLength(3)
+                        .HasColumnType("nvarchar(3)");
+
                     b.Property<string>("Description")
                         .IsRequired()
                         .HasMaxLength(1000)
@@ -1069,6 +1089,9 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
                         .HasPrecision(19, 4)
                         .HasColumnType("decimal(19,4)");
 
+                    b.Property<long?>("PriceCents")
+                        .HasColumnType("bigint");
+
                     b.Property<string>("ReviewReason")
                         .HasMaxLength(1000)
                         .HasColumnType("nvarchar(1000)");
@@ -1078,6 +1101,12 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
 
                     b.Property<DateTime?>("ReviewedOn")
                         .HasColumnType("datetime2");
+
+                    b.Property<long>("Revision")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(1L);
 
                     b.Property<string>("Sku")
                         .IsRequired()
@@ -1117,7 +1146,10 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
                     b.HasIndex("OrganizationId", "Sku")
                         .IsUnique();
 
-                    b.ToTable("Product");
+                    b.ToTable("Product", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Product_AlphaPrice", "([PriceCents] IS NULL OR ([PriceCents] BETWEEN 0 AND 10000000000 AND [Currency] IS NOT NULL)) AND [Revision] > 0");
+                        });
                 });
 
             modelBuilder.Entity("UnifiedPOS.Domain.Entities.Refund", b =>
@@ -1598,6 +1630,59 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
                     b.ToTable("StoreLocationImage", null, t =>
                         {
                             t.HasCheckConstraint("CK_StoreLocationImage_Limits", "[DisplayOrder] BETWEEN 0 AND 7 AND [SizeBytes] BETWEEN 1 AND 5242880 AND [Width] BETWEEN 1 AND 8192 AND [Height] BETWEEN 1 AND 8192 AND CAST([Width] AS bigint) * [Height] <= 16000000 AND [ContentType] IN ('image/jpeg','image/png')");
+                        });
+                });
+
+            modelBuilder.Entity("UnifiedPOS.Domain.Entities.StoreProductPrice", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedOn")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("nvarchar(3)");
+
+                    b.Property<DateTime>("ModifiedOn")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<long?>("PriceCents")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<long>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("StoreId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte[]>("Version")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProductId");
+
+                    b.HasIndex("StoreId", "OrganizationId");
+
+                    b.HasIndex("StoreId", "ProductId")
+                        .IsUnique();
+
+                    b.ToTable("StoreProductPrice", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_StoreProductPrice_Values", "([PriceCents] IS NULL OR [PriceCents] BETWEEN 0 AND 10000000000) AND [Revision] > 0");
                         });
                 });
 
@@ -2120,6 +2205,22 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
                     b.HasOne("UnifiedPOS.Domain.Entities.Location", null)
                         .WithMany("LocationImages")
                         .HasForeignKey("StoreId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("UnifiedPOS.Domain.Entities.StoreProductPrice", b =>
+                {
+                    b.HasOne("UnifiedPOS.Domain.Entities.Product", null)
+                        .WithMany()
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("UnifiedPOS.Domain.Entities.Location", null)
+                        .WithMany()
+                        .HasForeignKey("StoreId", "OrganizationId")
+                        .HasPrincipalKey("Id", "OrganizationId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

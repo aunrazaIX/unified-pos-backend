@@ -56,6 +56,9 @@ Enums retain existing numeric JSON encoding. JWT role claims/token response cons
 | GET `/products/{id}` | — | ProductView; scoped shared catalog |
 | POST `/products` | ProductInput | ProductView always pending; Platform/Owner/Admin with target storeId, selected-store Manager, or cashier quick-add with assigned registerId and barcode |
 | DELETE `/products/{id}` | — | null; Platform target product, Owner/Admin own organization or originating selected-store Manager, Pending only, dependencies block |
+| PUT `/products/{id}` | ProductUpdateInput | ProductView with new revision; see Product pricing and editing |
+| GET `/stores/{store}/products/{id}/price` | — | StoreProductPriceView; every persona scoped to the store |
+| PUT `/stores/{store}/products/{id}/price` | `{expectedRevision,priceCents,currency}` | StoreProductPriceView; Platform/Owner/Admin/selected-store Manager |
 | GET `/registers/{register}/lookup/{code}` | SKU or barcode, max 64 | ProductView or 404/409; assigned cashier register only; does not write any draft |
 | GET `/organizations/{org}/drafts` | optional storeId, pagination | DraftView directory, unfinished and undeleted only |
 | GET `/organizations/{org}/completed-sales` | optional storeId, pagination | DraftView directory, completed only |
@@ -102,9 +105,9 @@ ProductInput:
 {"storeId":"11111111-1111-1111-1111-111111111111","registerId":"22222222-2222-2222-2222-222222222222","name":"Coffee Beans","sku":"COFFEE-001","barcode":"1234567890123","category":"Groceries","description":"Whole beans","confirmedSimilarIds":[]}
 ```
 
-registerId is required for cashier quick-add and may be omitted for administrative creation. Any supplied registerId must belong to the target store. name max 160, SKU/barcode max 64, category required max 100, description max 1000. Codes are trimmed/uppercased. Category text reuses or atomically creates organization category metadata. ProductView is `{id,organizationId,storeId,name,sku,barcode,category,description,syncStatus,createdAt,reviewStatus}`. New products have no authoritative price, stock or tax contract through this endpoint. `storeId` may be null only for legacy products lacking provenance. A normalized exact duplicate returns 409 and cannot be confirmed away. Similar-name 409 includes `similarProducts: {items:[{id,name,sku}],totalCount,currentPage,pageSize}`; show candidates and resubmit reviewed IDs in confirmedSimilarIds. If totalCount exceeds the 100 candidate bound, refine the name rather than bulk-confirming a large conflict set. No endpoint marks synchronized. Existing `/catalog/products/{id}/review` is manager metadata review and does not change `syncStatus`.
+registerId is required for cashier quick-add and may be omitted for administrative creation. Any supplied registerId must belong to the target store. name max 160, SKU/barcode max 64, category required max 100, description max 1000. Codes are trimmed/uppercased. Category text reuses or atomically creates organization category metadata. ProductView is `{id,organizationId,storeId,name,sku,barcode,category,description,syncStatus,createdAt,reviewStatus,priceCents,currency,revision,isActive,storePriceCents}`. New products are created unpriced (`priceCents: null`); set the price with PUT `/products/{id}`. Stock and tax are not part of this endpoint. `storeId` may be null only for legacy products lacking provenance. A normalized exact duplicate returns 409 and cannot be confirmed away. Similar-name 409 includes `similarProducts: {items:[{id,name,sku}],totalCount,currentPage,pageSize}`; show candidates and resubmit reviewed IDs in confirmedSimilarIds. If totalCount exceeds the 100 candidate bound, refine the name rather than bulk-confirming a large conflict set. No endpoint marks synchronized. Existing `/catalog/products/{id}/review` is manager metadata review and does not change `syncStatus`.
 
-Backward-compatible create/autosave example for an untouched tax-Off store at `/drafts/33333333-3333-3333-3333-333333333333` (configured stores use the quote flow below):
+Create/autosave example (explicit price equal to the server price; omit `unitPriceCents` to use the server price) for an untouched tax-Off store at `/drafts/33333333-3333-3333-3333-333333333333` (configured stores use the quote flow below):
 
 ```json
 {"registerId":"22222222-2222-2222-2222-222222222222","currency":"PKR","expectedRevision":0,"lines":[{"productId":"44444444-4444-4444-4444-444444444444","quantity":2,"unitPriceCents":125}],"plannedCashCents":200,"plannedCardCents":50}
@@ -115,7 +118,7 @@ The server derives organization, store, cashier and name/SKU snapshots. A cart h
 DraftView:
 
 ```json
-{"id":"33333333-3333-3333-3333-333333333333","organizationId":"55555555-5555-5555-5555-555555555555","storeId":"11111111-1111-1111-1111-111111111111","registerId":"22222222-2222-2222-2222-222222222222","cashierId":"66666666-6666-6666-6666-666666666666","cashierName":"Alex","registerName":"Register 1","currency":"PKR","status":"draft","paymentStatus":"not-processed","calculationBasis":"local-entered-price-estimate","revision":1,"subtotalCents":250,"taxAmountCents":0,"taxEnabled":false,"taxRateBasisPoints":0,"taxMode":0,"appliedTaxConfigurationRevision":0,"totalCents":250,"plannedCashCents":200,"plannedCardCents":50,"createdAt":"2026-11-30T10:00:00Z","updatedAt":"2026-11-30T10:00:00Z","completedAt":null,"lines":[{"productId":"44444444-4444-4444-4444-444444444444","name":"Coffee Beans","sku":"COFFEE-001","quantity":2,"unitPriceCents":125}]}
+{"id":"33333333-3333-3333-3333-333333333333","organizationId":"55555555-5555-5555-5555-555555555555","storeId":"11111111-1111-1111-1111-111111111111","registerId":"22222222-2222-2222-2222-222222222222","cashierId":"66666666-6666-6666-6666-666666666666","cashierName":"Alex","registerName":"Register 1","currency":"PKR","status":"draft","paymentStatus":"not-processed","calculationBasis":"server-catalog-price","revision":1,"subtotalCents":250,"taxAmountCents":0,"taxEnabled":false,"taxRateBasisPoints":0,"taxMode":0,"appliedTaxConfigurationRevision":0,"totalCents":250,"plannedCashCents":200,"plannedCardCents":50,"createdAt":"2026-11-30T10:00:00Z","updatedAt":"2026-11-30T10:00:00Z","completedAt":null,"lines":[{"productId":"44444444-4444-4444-4444-444444444444","name":"Coffee Beans","sku":"COFFEE-001","quantity":2,"unitPriceCents":125,"priceSource":"catalog","serverPriceCents":125,"priceOverrideReason":null}]}
 ```
 
 Complete or delete with `{ "expectedRevision": 1 }`. Autosave with that revision returns 2. Completion increments revision, sets completedAt and status=completed, keeps paymentStatus=not-processed. Completion does not accept replacement lines or prices: flush autosave, await success, then complete that returned revision. Never turn a generic save into completion. Do not sum different currencies. ActivityView is `{currency,completed,count,quantity,amountCents}`; an empty scope returns `[]`.
@@ -883,3 +886,74 @@ new dependent tables atomically; no purge was executed during implementation.
 Deploy additive migration `20261203220348_AlphaDiscountConfiguration` before
 these endpoints are used. See the idempotent script and ALPHA_VALIDATION.md.
 Existing drafts/completed records are neither migrated nor repriced.
+
+## Product pricing and editing (2026-12-15)
+
+Products now carry an authoritative price, and quotes and drafts charge it by default. A cashier no longer has to type a price, and a price that differs from the server price is recorded as a reasoned override.
+
+### Routes and role matrix
+
+| Route | PlatformAdmin (4) | Owner (0) / Admin (1) | Manager (2) | Cashier (3) |
+|---|---|---|---|---|
+| PUT `/products/{id}` | Any organization | Own organization | Only Pending products that originated in the selected store | 403 |
+| GET `/stores/{store}/products/{id}/price` | Any store | Own organization stores | Selected store | Own assigned store |
+| PUT `/stores/{store}/products/{id}/price` | Any store | Own organization stores | Selected store | 403 |
+| POST `/drafts/{id}/quote`, PUT `/drafts/{id}` | 403 (never performs cashier operations) | 403 | 403 | Assigned register |
+
+PUT routes require a UUID `Idempotency-Key`. Every successful mutation is audited: `Alpha.Product.Updated`, `Alpha.Product.UpdatedWithPrice`, `Alpha.StorePrice.Saved` or `Alpha.StorePrice.Cleared`.
+
+### PUT `/products/{id}`
+
+```json
+{"expectedRevision":1,"name":"Coffee Beans","category":"Groceries","description":"Whole beans","priceCents":45000,"currency":"PKR","isActive":true}
+```
+
+Response: `ProductView`, for example `{"id":"…","name":"Coffee Beans","sku":"COFFEE-001","barcode":"1234567890123","syncStatus":"pending","priceCents":45000,"currency":"PKR","revision":2,"isActive":true,"storePriceCents":null,…}`.
+
+- SKU and barcode cannot be changed through this endpoint.
+- `priceCents` is 0–10,000,000,000 minor units, or `null` to leave the product unpriced. `currency` must equal the organization currency, otherwise 400. Prices are never converted.
+- Synced products: Thrive owns `name`, `category` and `description`, so changing any of them returns 409. `priceCents` and `isActive` stay editable.
+- A stale `expectedRevision` returns 409, and so does a name that normalizes to another product's name. Age-restricted or merged products return 404.
+- Edits through the legacy catalog endpoint also advance `revision`. The legacy decimal price and `priceCents` are kept equal, because every supported currency has two minor digits.
+
+### Store price override
+
+GET response, also returned by PUT:
+
+```json
+{"storeId":"…","productId":"…","currency":"PKR","catalogPriceCents":45000,"storePriceCents":42000,"effectivePriceCents":42000,"revision":1}
+```
+
+PUT body: `{"expectedRevision":0,"priceCents":42000,"currency":"PKR"}`. Use `expectedRevision: 0` when no override exists yet. `"priceCents": null` clears the override; the record is kept, so its revision keeps increasing. Register lookup (`/registers/{register}/lookup/{code}`) fills `storePriceCents` when an override exists.
+
+### Quote and draft pricing
+
+`DraftLineInput` is `{productId,quantity,unitPriceCents?,priceOverrideReason?}`.
+
+- **Omit `unitPriceCents`:** the line is charged the server price (the store override, otherwise the catalog price), with `priceSource: "catalog"`. An unpriced product returns 400.
+- **Send the server price:** treated exactly like omitting it.
+- **Send a different price:** this is an override. `priceOverrideReason` (1–200 characters after trimming) is required, otherwise 400. The line is stored with `priceSource: "override"`, the entered price, `serverPriceCents` (the price at save time, or null if unpriced) and the reason.
+- A server price in a different currency from the request returns 400.
+
+`QuoteView.lines` is `[{productId,quantity,unitPriceCents,serverPriceCents,priceSource,lineTotalCents}]`. The resolved prices are part of the quote fingerprint, so changing a catalog or store price after quoting makes saving with that quote return 409.
+
+`DraftView.lines[]` adds `priceSource`, `serverPriceCents` and `priceOverrideReason`. `calculationBasis` is now `server-catalog-price`, or `includes-price-override` when any line is an override. It no longer returns `local-entered-price-estimate`.
+
+Prices are fixed when the draft is saved. Completion does not reprice, so completed sales stay immutable.
+
+### Errors
+
+400 (validation, currency mismatch, missing override reason, unpriced product), 401 (session), 403 (persona or scope), 404 (missing, merged or age-restricted product, or a missing store), 409 (stale revision, Thrive-owned field, duplicate normalized name, stale quote, idempotency key reused with a different payload). Rate limiting (429) follows the existing alpha policy. Errors are ProblemDetails.
+
+### Migration
+
+Additive migration `20261214202235_AlphaProductPricing`; the idempotent script is `Databases/Migrations/AlphaProductPricing.sql`. It does the following:
+
+- Adds `Product.PriceCents`, `Currency` and `Revision` (default 1).
+- Adds the `StoreProductPrice` table.
+- Adds `CheckoutDraftLine.ServerPriceCents`, `PriceSource` and `PriceOverrideReason`.
+- Backfills `PriceCents` and `Currency` from legacy prices above 0. A zero legacy price stays unpriced.
+- Marks every existing draft and completed-sale line as `override`, since those prices were entered by hand. No totals or other completed-sale fields are rewritten.
+
+Apply the migration before deploying the frontend that omits `unitPriceCents`.
+

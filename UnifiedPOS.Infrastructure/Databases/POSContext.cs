@@ -51,6 +51,21 @@ namespace UnifiedPOS.Infrastructure.Databases
             modelBuilder.Entity<CheckoutDraft>().HasMany(x => x.Lines).WithOne().HasForeignKey(x => x.CheckoutDraftId);
             modelBuilder.Entity<CheckoutDraftLine>().HasOne<Product>().WithMany().HasForeignKey(x => x.ProductId);
             modelBuilder.Entity<CheckoutDraftLine>().HasIndex(x => new { x.CheckoutDraftId, x.ProductId }).IsUnique();
+            modelBuilder.Entity<CheckoutDraftLine>().Property(x => x.PriceSource).HasMaxLength(16).HasDefaultValue("catalog");
+            modelBuilder.Entity<CheckoutDraftLine>().Property(x => x.PriceOverrideReason).HasMaxLength(200);
+            modelBuilder.Entity<CheckoutDraftLine>().ToTable("CheckoutDraftLine", table => table.HasCheckConstraint("CK_CheckoutDraftLine_PriceSource",
+                "[PriceSource] IN ('catalog','override') AND ([ServerPriceCents] IS NULL OR [ServerPriceCents] BETWEEN 0 AND 10000000000) AND ([PriceSource] = 'override' OR ([ServerPriceCents] IS NOT NULL AND [ServerPriceCents] = [UnitPriceCents]))"));
+            modelBuilder.Entity<Product>().Property(x => x.Currency).HasMaxLength(3);
+            modelBuilder.Entity<Product>().Property(x => x.Revision).IsConcurrencyToken().HasDefaultValue(1L);
+            modelBuilder.Entity<Product>().ToTable("Product", table => table.HasCheckConstraint("CK_Product_AlphaPrice",
+                "([PriceCents] IS NULL OR ([PriceCents] BETWEEN 0 AND 10000000000 AND [Currency] IS NOT NULL)) AND [Revision] > 0"));
+            modelBuilder.Entity<StoreProductPrice>().HasOne<Location>().WithMany().HasForeignKey(x => new { x.StoreId, x.OrganizationId }).HasPrincipalKey(x => new { x.Id, x.OrganizationId });
+            modelBuilder.Entity<StoreProductPrice>().HasOne<Product>().WithMany().HasForeignKey(x => x.ProductId);
+            modelBuilder.Entity<StoreProductPrice>().HasIndex(x => new { x.StoreId, x.ProductId }).IsUnique();
+            modelBuilder.Entity<StoreProductPrice>().Property(x => x.Currency).HasMaxLength(3);
+            modelBuilder.Entity<StoreProductPrice>().Property(x => x.Revision).IsConcurrencyToken();
+            modelBuilder.Entity<StoreProductPrice>().ToTable("StoreProductPrice", table => table.HasCheckConstraint("CK_StoreProductPrice_Values",
+                "([PriceCents] IS NULL OR [PriceCents] BETWEEN 0 AND 10000000000) AND [Revision] > 0"));
             modelBuilder.Entity<Category>().Property(x => x.Name).HasMaxLength(100);
             modelBuilder.Entity<Customer>().Property(x => x.Phone).HasMaxLength(20);
             modelBuilder.Entity<Location>().Property(x => x.Name).HasMaxLength(100);
@@ -133,7 +148,7 @@ namespace UnifiedPOS.Infrastructure.Databases
             modelBuilder.Entity<User>().HasMany(x => x.Registers).WithOne().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
         }
 
-        public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+        public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
         {
             if (ChangeTracker.Entries<Entity>().Any(e => (e.Entity is DiscountConfigurationVersion or DiscountExclusionPolicyVersion or DiscountConfiguration or DiscountExclusionPolicy) &&
                 (e.State == EntityState.Deleted || (e.State == EntityState.Modified && e.Entity is DiscountConfigurationVersion or DiscountExclusionPolicyVersion))))
@@ -147,15 +162,36 @@ namespace UnifiedPOS.Infrastructure.Databases
                 if (parent == null || parent.OriginalValues.GetValue<DateTime?>(nameof(CheckoutDraft.CompletedOn)).HasValue)
                     throw new InvalidOperationException("Load the unfinished draft before modifying its lines.");
             }
-            foreach (var entry in ChangeTracker.Entries<Product>().Where(e => e.State is EntityState.Added or EntityState.Modified))
+            foreach (var entry in ChangeTracker.Entries<Product>().Where(e => e.State is EntityState.Added or EntityState.Modified).ToArray())
+            {
                 entry.Entity.NormalizedName = UnifiedPOS.Application.Services.AlphaService.NormalizeName(entry.Entity.Name);
+                await SynchronizeLegacyPriceAsync(entry, cancellationToken);
+            }
             foreach (var entry in ChangeTracker.Entries<Entity>().Where(e => e.State == EntityState.Modified))
             {
                 if (entry.Entity is CheckoutQuote or AuditEvent or OutboxMessage or Operation or Payment or Refund or RefundLine or DayClose)
                     throw new InvalidOperationException("Immutable records cannot be modified.");
                 entry.Entity.ModifiedOn = DateTime.UtcNow;
             }
-            return base.SaveChangesAsync(cancellationToken);
+            return await base.SaveChangesAsync(cancellationToken);
+        }
+
+        // Every supported currency has two minor digits, so the legacy decimal price and alpha minor units
+        // stay one value. Legacy edits also advance the alpha revision so stale alpha writers get 409.
+        private const decimal MinorUnitsPerMajorUnit = 100m;
+
+        private async Task SynchronizeLegacyPriceAsync(Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry<Product> entry, CancellationToken ct)
+        {
+            var product = entry.Entity;
+            var alphaPriceWritten = entry.State == EntityState.Added ? product.PriceCents.HasValue : entry.Property(x => x.PriceCents).IsModified;
+            var legacyPriceWritten = entry.State == EntityState.Added ? product.Price != 0 : entry.Property(x => x.Price).IsModified;
+            if (alphaPriceWritten) product.Price = (product.PriceCents ?? 0) / MinorUnitsPerMajorUnit;
+            else if (legacyPriceWritten)
+            {
+                product.PriceCents = (long)Math.Round(product.Price * MinorUnitsPerMajorUnit, MidpointRounding.AwayFromZero);
+                product.Currency ??= await Set<Organization>().AsNoTracking().Where(x => x.Id == product.OrganizationId).Select(x => x.Currency).SingleOrDefaultAsync(ct);
+            }
+            if (entry.State == EntityState.Modified && !entry.Property(x => x.Revision).IsModified) product.Revision++;
         }
     }
 }

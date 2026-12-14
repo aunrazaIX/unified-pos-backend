@@ -42,13 +42,13 @@ public sealed partial class AlphaService
     {
         var (register, store, actor) = await CashierRegisterAsync(model.RegisterId, ct);
         var draft = await EditableDraftAsync(id, model, store, ct);
-        var amounts = CalculateQuote(model, store);
-        var products = await QuoteProductsAsync(model, ct);
+        var lines = await PriceLinesAsync(model, store, ct);
+        var amounts = CalculateTotals(lines, store);
         if (model.QuoteId.HasValue)
         {
             var quote = await Repository.FindAsync<CheckoutQuote>(x => x.Id == model.QuoteId.Value, ct);
             if (quote == null || quote.CashierId != ActorId || quote.RegisterId != register.Id || quote.DraftId != id ||
-                quote.ExpiresOn <= DateTime.UtcNow || quote.Fingerprint != QuoteFingerprint(id, model, store))
+                quote.ExpiresOn <= DateTime.UtcNow || quote.Fingerprint != QuoteFingerprint(id, model, store, lines))
                 throw PosException.Conflict("Quote is stale or does not match this checkout. Request a new quote and review totals before saving.");
         }
         else if (store.TaxEnabled || store.TaxConfigurationRevision != 0 || draft?.AppliedTaxConfigurationRevision > 0)
@@ -72,12 +72,13 @@ public sealed partial class AlphaService
         draft.PlannedCashCents = model.PlannedCashCents;
         draft.PlannedCardCents = model.PlannedCardCents;
         foreach (var old in draft.Lines.Where(x => !ids.Contains(x.ProductId)).ToArray()) { Repository.Remove(old); draft.Lines.Remove(old); }
-        foreach (var input in model.Lines)
+        foreach (var priced in lines)
         {
-            var product = products.Single(x => x.Id == input.ProductId);
+            var product = priced.Product;
             var line = draft.Lines.SingleOrDefault(x => x.ProductId == product.Id);
             if (line == null) { line = new CheckoutDraftLine { CheckoutDraftId = id, ProductId = product.Id }; draft.Lines.Add(line); }
-            line.Name = product.Name; line.Sku = product.Sku; line.Quantity = input.Quantity; line.UnitPriceCents = input.UnitPriceCents;
+            line.Name = product.Name; line.Sku = product.Sku; line.Quantity = priced.Quantity; line.UnitPriceCents = priced.UnitPriceCents;
+            line.ServerPriceCents = priced.ServerPriceCents; line.PriceSource = priced.PriceSource; line.PriceOverrideReason = priced.PriceOverrideReason;
         }
         draft.ModifiedOn = DateTime.UtcNow;
         Audit("Alpha.Draft.Saved", id, store.Id);
@@ -88,13 +89,14 @@ public sealed partial class AlphaService
     {
         var (register, store, _) = await CashierRegisterAsync(model.RegisterId, ct);
         await EditableDraftAsync(id, model, store, ct);
-        var amounts = CalculateQuote(model, store);
-        await QuoteProductsAsync(model, ct);
+        var lines = await PriceLinesAsync(model, store, ct);
+        var amounts = CalculateTotals(lines, store);
         var quote = new CheckoutQuote { DraftId = id, CashierId = ActorId, RegisterId = register.Id,
-            Fingerprint = QuoteFingerprint(id, model, store), ExpiresOn = DateTime.UtcNow.AddMinutes(15) };
+            Fingerprint = QuoteFingerprint(id, model, store, lines), ExpiresOn = DateTime.UtcNow.AddMinutes(15) };
         Repository.Add(quote);
         return new QuoteView(quote.Id, id, register.Id, store.Id, model.Currency, model.ExpectedRevision, quote.ExpiresOn,
-            amounts.SubtotalCents, amounts.TaxAmountCents, amounts.TotalCents, amounts.TaxEnabled, amounts.TaxRateBasisPoints, amounts.TaxMode, store.TaxConfigurationRevision);
+            amounts.SubtotalCents, amounts.TaxAmountCents, amounts.TotalCents, amounts.TaxEnabled, amounts.TaxRateBasisPoints, amounts.TaxMode, store.TaxConfigurationRevision,
+            lines.Select(x => new QuoteLineView(x.Product.Id, x.Quantity, x.UnitPriceCents, x.ServerPriceCents, x.PriceSource, checked(x.UnitPriceCents * x.Quantity))).ToArray());
     }, ct);
 
     private async Task<CheckoutDraft?> EditableDraftAsync(Guid id, QuoteInput model, Location store, CancellationToken ct)
@@ -122,24 +124,38 @@ public sealed partial class AlphaService
         return products;
     }
 
-    private static string QuoteFingerprint(Guid id, QuoteInput model, Location store) => OperationHash.Of(new
+    // Resolved server prices are part of the fingerprint, so a catalog or store price change invalidates outstanding quotes.
+    private static string QuoteFingerprint(Guid id, QuoteInput model, Location store, PricedLine[] lines) => OperationHash.Of(new
     {
         DraftId = id, model.RegisterId, model.Currency, model.ExpectedRevision, StoreId = store.Id, store.OrganizationId,
         store.TaxEnabled, store.TaxRateBasisPoints, store.TaxMode, store.TaxConfigurationRevision,
-        Lines = model.Lines.OrderBy(x => x.ProductId).Select(x => new { x.ProductId, x.Quantity, x.UnitPriceCents }).ToArray()
+        Lines = lines.OrderBy(x => x.Product.Id).Select(x => new { ProductId = x.Product.Id, x.Quantity, x.UnitPriceCents, x.ServerPriceCents, x.PriceSource, x.PriceOverrideReason }).ToArray()
     });
 
-    private static TaxAmounts CalculateQuote(QuoteInput model, Location store)
+    private static void ValidateLines(QuoteInput model)
     {
-        if (model.Lines == null || model.Lines.Length is < 1 or > 100 || model.Lines.Any(x => x == null || x.ProductId == Guid.Empty || x.Quantity is < 1 or > 999 || x.UnitPriceCents is < 0 or > AlphaTaxCalculator.MaximumAmountCents) || model.Lines.Select(x => x.ProductId).Distinct().Count() != model.Lines.Length)
+        if (model.Lines == null || model.Lines.Length is < 1 or > MaximumCartLines || model.Lines.Any(x => x == null || x.ProductId == Guid.Empty || x.Quantity is < 1 or > 999 || x.UnitPriceCents is < 0 or > AlphaTaxCalculator.MaximumAmountCents || x.PriceOverrideReason?.Length > 200) || model.Lines.Select(x => x.ProductId).Distinct().Count() != model.Lines.Length)
             throw PosException.Invalid("Use 1–100 distinct products with quantities from 1 to 999 and valid minor-unit prices.");
         if (!new[] { "PKR", "USD", "EUR", "GBP", "AED", "CAD", "AUD" }.Contains(model.Currency)) throw PosException.Invalid("Unsupported currency.");
-        // Input bounds limit the sum to less than 10^15; checked arithmetic remains a second guard.
-        var entered = model.Lines.Aggregate(0L, (sum, line) => checked(sum + checked(line.UnitPriceCents * line.Quantity)));
-        return AlphaTaxCalculator.Calculate(entered, store.TaxEnabled, store.TaxRateBasisPoints, store.TaxMode);
     }
 
-    public static void ValidateDraft(DraftInput model) => ValidateAllocation(model, CalculateQuote(model, new Location()).TotalCents);
+    private static TaxAmounts CalculateTotals(PricedLine[] lines, Location store) => CalculateTotals(lines.Select(x => (x.UnitPriceCents, x.Quantity)), store);
+
+    private static TaxAmounts CalculateTotals(IEnumerable<(long UnitPriceCents, int Quantity)> lines, Location store)
+    {
+        // Input bounds limit the sum to less than 10^15; checked arithmetic remains a second guard.
+        var gross = lines.Aggregate(0L, (sum, line) => checked(sum + checked(line.UnitPriceCents * line.Quantity)));
+        return AlphaTaxCalculator.Calculate(gross, store.TaxEnabled, store.TaxRateBasisPoints, store.TaxMode);
+    }
+
+    public static void ValidateDraft(DraftInput model)
+    {
+        ValidateLines(model);
+        ValidateAllocation(model, CalculateTotals(model.Lines.Select(x => (x.UnitPriceCents ?? 0, x.Quantity)), new Location()).TotalCents);
+    }
+
+    public const string CatalogCalculationBasis = "server-catalog-price";
+    public const string OverrideCalculationBasis = "includes-price-override";
 
     private static void ValidateAllocation(DraftInput model, long total)
     {
@@ -177,6 +193,6 @@ public sealed partial class AlphaService
     }, ct);
 
     private static DraftView MapDraft(CheckoutDraft x) => new(x.Id, x.OrganizationId, x.StoreId, x.RegisterId, x.CashierId, x.CashierName, x.RegisterName, x.Currency,
-        x.CompletedOn.HasValue ? "completed" : "draft", "not-processed", "local-entered-price-estimate", x.Revision, x.TotalCents, x.PlannedCashCents, x.PlannedCardCents, x.CreatedOn, x.ModifiedOn, x.CompletedOn,
-        x.Lines.Select(l => new DraftLineView(l.ProductId, l.Name, l.Sku, l.Quantity, l.UnitPriceCents)).ToArray(), x.SubtotalCents, x.TaxAmountCents, x.TaxEnabled, x.TaxRateBasisPoints, x.TaxMode, x.AppliedTaxConfigurationRevision);
+        x.CompletedOn.HasValue ? "completed" : "draft", "not-processed", x.Lines.Any(l => l.PriceSource == OverridePriceSource) ? OverrideCalculationBasis : CatalogCalculationBasis, x.Revision, x.TotalCents, x.PlannedCashCents, x.PlannedCardCents, x.CreatedOn, x.ModifiedOn, x.CompletedOn,
+        x.Lines.Select(l => new DraftLineView(l.ProductId, l.Name, l.Sku, l.Quantity, l.UnitPriceCents, l.PriceSource, l.ServerPriceCents, l.PriceOverrideReason)).ToArray(), x.SubtotalCents, x.TaxAmountCents, x.TaxEnabled, x.TaxRateBasisPoints, x.TaxMode, x.AppliedTaxConfigurationRevision);
 }

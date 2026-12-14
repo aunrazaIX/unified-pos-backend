@@ -29,6 +29,9 @@ public interface IAlphaService
     Task<ResponseMessage> LookupProductAsync(Guid registerId, string code, CancellationToken ct);
     Task<ResponseMessage> CreateProductAsync(ProductInput model, string key, CancellationToken ct);
     Task<ResponseMessage> DeleteProductAsync(Guid id, string key, CancellationToken ct);
+    Task<ResponseMessage> UpdateProductAsync(Guid id, ProductUpdateInput model, string key, CancellationToken ct);
+    Task<ResponseMessage> StoreProductPriceAsync(Guid storeId, Guid productId, CancellationToken ct);
+    Task<ResponseMessage> SaveStoreProductPriceAsync(Guid storeId, Guid productId, StoreProductPriceInput model, string key, CancellationToken ct);
     Task<ResponseMessage> OrganizationsAsync(Pagination page, CancellationToken ct);
     Task<ResponseMessage> SaveOrganizationAsync(Guid? id, OrganizationInput model, string key, CancellationToken ct);
     Task<ResponseMessage> StoresAsync(Guid organizationId, Pagination page, CancellationToken ct);

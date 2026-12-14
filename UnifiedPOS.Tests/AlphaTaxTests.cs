@@ -142,11 +142,12 @@ public partial class AlphaWorkflowTests
         await f.Service.QuoteDraftAsync(id, input, quoteKey, default);
         Assert.Single(await f.Context.Set<CheckoutQuote>().ToListAsync());
         input.QuoteId = quoted.QuoteId;
+        // A PKR catalog price can never be charged in another currency.
         input.Currency = "USD";
+        await AssertStatus(400, () => f.Service.SaveDraftAsync(id, input, Key(), default));
+        input.Currency = "PKR"; input.Lines[0].UnitPriceCents++; input.Lines[0].PriceOverrideReason = "Damaged packaging";
         await AssertStatus(409, () => f.Service.SaveDraftAsync(id, input, Key(), default));
-        input.Currency = "PKR"; input.Lines[0].UnitPriceCents++;
-        await AssertStatus(409, () => f.Service.SaveDraftAsync(id, input, Key(), default));
-        input.Lines[0].UnitPriceCents--;
+        input.Lines[0].UnitPriceCents--; input.Lines[0].PriceOverrideReason = null;
         await AssertStatus(409, () => f.Service.SaveDraftAsync(Guid.NewGuid(), input, Key(), default));
         // Expiration is simulated by inserting an already expired immutable quote.
         f.Context.Add(new CheckoutQuote { Id = Guid.NewGuid(), DraftId = id, CashierId = f.Actor.Id, RegisterId = f.Register.Id,

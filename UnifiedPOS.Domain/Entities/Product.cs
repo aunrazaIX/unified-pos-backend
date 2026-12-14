@@ -15,6 +15,10 @@ namespace UnifiedPOS.Domain.Entities
         public string Sku { get; set; } = "";
         public string? Barcode { get; set; }
         public decimal Price { get; set; }
+        // Authoritative alpha catalog price in Currency minor units; null means not yet priced.
+        public long? PriceCents { get; set; }
+        public string? Currency { get; set; }
+        public long Revision { get; set; } = 1;
         public bool IsTaxable { get; set; } = true;
         public int MinimumAge { get; set; }
         public bool IsActive { get; set; } = true;

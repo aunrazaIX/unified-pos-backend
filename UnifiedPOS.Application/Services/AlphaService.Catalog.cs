@@ -49,10 +49,12 @@ public sealed partial class AlphaService
         return ResponseMessage.Ok(await Repository.PageAsync<Product, ProductView>(x => x.OrganizationId == organizationId && x.MergedIntoId == null &&
             (!storeId.HasValue || x.SubmittedAtLocationId == storeId) && (synced ? x.SyncedOn != null : x.SyncedOn == null) &&
             (page.SearchString == null || x.Name.Contains(page.SearchString) || x.Sku.Contains(page.SearchString) || x.Barcode == page.SearchString),
-            x => new ProductView(x.Id, x.OrganizationId, x.SubmittedAtLocationId, x.Name, x.Sku, x.Barcode, x.Category.Name, x.Description, x.SyncedOn == null ? "pending" : "synced", x.CreatedOn, x.PendingReview ? "pending" : x.ReviewedOn != null && x.ReviewedBy != null ? (x.IsActive ? "approved" : "rejected") : "not-required"), page, ct));
+            x => new ProductView(x.Id, x.OrganizationId, x.SubmittedAtLocationId, x.Name, x.Sku, x.Barcode, x.Category.Name, x.Description, x.SyncedOn == null ? "pending" : "synced", x.CreatedOn, x.PendingReview ? "pending" : x.ReviewedOn != null && x.ReviewedBy != null ? (x.IsActive ? "approved" : "rejected") : "not-required", x.PriceCents, x.Currency, x.Revision, x.IsActive), page, ct));
     }
 
-    public async Task<ResponseMessage> ProductAsync(Guid id, CancellationToken ct)
+    public async Task<ResponseMessage> ProductAsync(Guid id, CancellationToken ct) => ResponseMessage.Ok(await ProductViewAsync(id, ct));
+
+    private async Task<ProductView> ProductViewAsync(Guid id, CancellationToken ct)
     {
         var product = await Repository.FindAsync<Product>(x => x.Id == id, ct) ?? throw PosException.Missing();
         await OrganizationScopeAsync(product.OrganizationId, ct);
@@ -64,19 +66,22 @@ public sealed partial class AlphaService
             await StoreScopeAsync(OrgId, actor.Locations.Single().LocationId, false, ct);
         }
         var category = await Repository.FindAsync<Category>(x => x.Id == product.CategoryId && x.OrganizationId == product.OrganizationId, ct);
-        return ResponseMessage.Ok(MapProduct(product, category?.Name ?? ""));
+        return MapProduct(product, category?.Name ?? "");
     }
 
     public async Task<ResponseMessage> LookupProductAsync(Guid registerId, string code, CancellationToken ct)
     {
-        await CashierRegisterAsync(registerId, ct);
+        var (_, store, _) = await CashierRegisterAsync(registerId, ct);
         if (string.IsNullOrWhiteSpace(code) || code.Length > 64) throw PosException.Invalid("Enter a barcode or SKU of at most 64 characters.");
         code = code.Trim().ToUpperInvariant();
         var matches = await Repository.PageAsync<Product, Guid>(x => x.OrganizationId == OrgId && (x.Barcode == code || x.Sku == code) && x.MergedIntoId == null && x.IsActive && x.MinimumAge == 0,
             x => x.Id, new Pagination { PageSize = 2 }, ct);
         if (matches.TotalCount > 1) throw PosException.Conflict("Barcode and SKU resolve to different existing products; review the catalog codes.");
         if (matches.TotalCount == 0) throw PosException.Missing();
-        return await ProductAsync(matches.Items[0], ct);
+        var view = await ProductViewAsync(matches.Items[0], ct);
+        // The register always sells at the store's effective price, so lookup carries the override when one exists.
+        var storePrices = await StorePricesAsync(store.Id, [view.Id], ct);
+        return ResponseMessage.Ok(storePrices.TryGetValue(view.Id, out var storePrice) ? view with { StorePriceCents = storePrice.PriceCents } : view);
     }
 
     public Task<ResponseMessage> CreateProductAsync(ProductInput model, string key, CancellationToken ct) => MutateAsync("Alpha.Product.Create", key, model, async () =>
@@ -133,5 +138,6 @@ public sealed partial class AlphaService
         return null;
     }, ct);
 
-    private static ProductView MapProduct(Product x, string category) => new(x.Id, x.OrganizationId, x.SubmittedAtLocationId, x.Name, x.Sku, x.Barcode, category, x.Description, x.SyncedOn.HasValue ? "synced" : "pending", x.CreatedOn, x.PendingReview ? "pending" : x.ReviewedOn.HasValue && x.ReviewedBy.HasValue ? (x.IsActive ? "approved" : "rejected") : "not-required");
+    private static ProductView MapProduct(Product x, string category) => new(x.Id, x.OrganizationId, x.SubmittedAtLocationId, x.Name, x.Sku, x.Barcode, category, x.Description, x.SyncedOn.HasValue ? "synced" : "pending", x.CreatedOn, x.PendingReview ? "pending" : x.ReviewedOn.HasValue && x.ReviewedBy.HasValue ? (x.IsActive ? "approved" : "rejected") : "not-required",
+        x.PriceCents, x.Currency, x.Revision, x.IsActive);
 }

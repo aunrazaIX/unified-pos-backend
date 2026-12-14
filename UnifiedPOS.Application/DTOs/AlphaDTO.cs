@@ -42,7 +42,26 @@ public static class AlphaDTO
     {
         public Guid ProductId { get; set; }
         [Range(1, 999)] public int Quantity { get; set; }
-        [Range(0, 10000000000L)] public long UnitPriceCents { get; set; }
+        // Omit to charge the server price; a different value is a cashier override and needs a reason.
+        [Range(0, 10000000000L)] public long? UnitPriceCents { get; set; }
+        [StringLength(200)] public string? PriceOverrideReason { get; set; }
+    }
+    public class ProductUpdateInput
+    {
+        [Range(1, long.MaxValue)] public long ExpectedRevision { get; set; }
+        [Required, StringLength(160)] public string Name { get; set; } = "";
+        [Required, StringLength(100)] public string Category { get; set; } = "";
+        [StringLength(1000)] public string Description { get; set; } = "";
+        [Range(0, 10000000000L)] public long? PriceCents { get; set; }
+        [Required, RegularExpression("^(PKR|USD|EUR|GBP|AED|CAD|AUD)$")] public string Currency { get; set; } = "";
+        public bool IsActive { get; set; } = true;
+    }
+    public class StoreProductPriceInput
+    {
+        [Range(0, long.MaxValue)] public long ExpectedRevision { get; set; }
+        // Null clears the override so the catalog price applies.
+        [Range(0, 10000000000L)] public long? PriceCents { get; set; }
+        [Required, RegularExpression("^(PKR|USD|EUR|GBP|AED|CAD|AUD)$")] public string Currency { get; set; } = "";
     }
     public class QuoteInput
     {
@@ -68,10 +87,13 @@ public static class AlphaDTO
     public record RegisterView(Guid Id, Guid StoreId, string Name, bool IsActive);
     public record AccountView(Guid Id, string Name, string UserName, UserRole Role, bool IsActive, Guid[] StoreIds, Guid[] RegisterIds);
     public record CategoryView(Guid Id, string Name);
-    public record ProductView(Guid Id, Guid OrganizationId, Guid? StoreId, string Name, string Sku, string? Barcode, string Category, string Description, string SyncStatus, DateTime CreatedAt, string ReviewStatus = "not-required");
-    public record DraftLineView(Guid ProductId, string Name, string Sku, int Quantity, long UnitPriceCents);
+    public record ProductView(Guid Id, Guid OrganizationId, Guid? StoreId, string Name, string Sku, string? Barcode, string Category, string Description, string SyncStatus, DateTime CreatedAt, string ReviewStatus = "not-required",
+        long? PriceCents = null, string? Currency = null, long Revision = 1, bool IsActive = true, long? StorePriceCents = null);
+    public record StoreProductPriceView(Guid StoreId, Guid ProductId, string Currency, long? CatalogPriceCents, long? StorePriceCents, long? EffectivePriceCents, long Revision);
+    public record DraftLineView(Guid ProductId, string Name, string Sku, int Quantity, long UnitPriceCents, string PriceSource = "catalog", long? ServerPriceCents = null, string? PriceOverrideReason = null);
+    public record QuoteLineView(Guid ProductId, int Quantity, long UnitPriceCents, long? ServerPriceCents, string PriceSource, long LineTotalCents);
     public record DraftView(Guid Id, Guid OrganizationId, Guid StoreId, Guid RegisterId, Guid CashierId, string CashierName, string RegisterName, string Currency, string Status, string PaymentStatus, string CalculationBasis, long Revision, long TotalCents, long PlannedCashCents, long PlannedCardCents, DateTime CreatedAt, DateTime UpdatedAt, DateTime? CompletedAt, DraftLineView[] Lines, long SubtotalCents = 0, long TaxAmountCents = 0, bool TaxEnabled = false, int TaxRateBasisPoints = 0, TaxMode TaxMode = TaxMode.Exclusive, long AppliedTaxConfigurationRevision = 0);
     public record QuoteView(Guid QuoteId, Guid DraftId, Guid RegisterId, Guid StoreId, string Currency, long ExpectedRevision, DateTime ExpiresAt,
-        long SubtotalCents, long TaxAmountCents, long TotalCents, bool TaxEnabled, int TaxRateBasisPoints, TaxMode TaxMode, long TaxConfigurationRevision);
+        long SubtotalCents, long TaxAmountCents, long TotalCents, bool TaxEnabled, int TaxRateBasisPoints, TaxMode TaxMode, long TaxConfigurationRevision, QuoteLineView[]? Lines = null);
     public record ActivityView(string Currency, bool Completed, int Count, long Quantity, long AmountCents);
 }

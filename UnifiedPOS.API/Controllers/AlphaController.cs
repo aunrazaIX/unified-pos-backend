@@ -94,6 +94,15 @@ public sealed partial class AlphaController(IAlphaService service) : ControllerB
     [ProducesResponseType(typeof(Envelope<ProductView>), 200)]
     [HttpPost("products")] public Task<ResponseMessage> CreateProduct(ProductInput model, [FromHeader(Name = "Idempotency-Key")] string key, CancellationToken ct) => service.CreateProductAsync(model, key, ct);
     [HttpDelete("products/{id:guid}")] public Task<ResponseMessage> DeleteProduct(Guid id, [FromHeader(Name = "Idempotency-Key")] string key, CancellationToken ct) => service.DeleteProductAsync(id, key, ct);
+    [EndpointDescription("Revision-controlled product edit. SKU and barcode are immutable. priceCents is in the organization currency's minor units; null leaves the product unpriced. Synced products keep Thrive-owned name, category and description (409 on change); price and isActive remain editable. PlatformAdmin any organization, Owner/Admin own organization, Manager only Pending products originating in the selected store.")]
+    [ProducesResponseType(typeof(Envelope<ProductView>), 200)]
+    [HttpPut("products/{id:guid}")] public Task<ResponseMessage> UpdateProduct(Guid id, ProductUpdateInput model, [FromHeader(Name = "Idempotency-Key")] string key, CancellationToken ct) => service.UpdateProductAsync(id, model, key, ct);
+    [EndpointDescription("Catalog price, store override and effective price for one product in one store. Revision 0 means no override row exists. Readable by every persona scoped to the store, including the store's cashier.")]
+    [ProducesResponseType(typeof(Envelope<StoreProductPriceView>), 200)]
+    [HttpGet("stores/{storeId:guid}/products/{productId:guid}/price")] public Task<ResponseMessage> StoreProductPrice(Guid storeId, Guid productId, CancellationToken ct) => service.StoreProductPriceAsync(storeId, productId, ct);
+    [EndpointDescription("Set (priceCents) or clear (null) the store price override with expectedRevision (0 when none exists). PlatformAdmin, Owner/Admin, or Manager with this store selected.")]
+    [ProducesResponseType(typeof(Envelope<StoreProductPriceView>), 200)]
+    [HttpPut("stores/{storeId:guid}/products/{productId:guid}/price")] public Task<ResponseMessage> SaveStoreProductPrice(Guid storeId, Guid productId, StoreProductPriceInput model, [FromHeader(Name = "Idempotency-Key")] string key, CancellationToken ct) => service.SaveStoreProductPriceAsync(storeId, productId, model, key, ct);
     [ProducesResponseType(typeof(Envelope<DataListResponse<DraftView>>), 200)]
     [HttpGet("organizations/{organizationId:guid}/drafts")] public Task<ResponseMessage> Drafts(Guid organizationId, [FromQuery] Guid? storeId, [FromQuery] Pagination page, CancellationToken ct) => service.DraftsAsync(organizationId, storeId, false, page, ct);
     [ProducesResponseType(typeof(Envelope<DataListResponse<DraftView>>), 200)]

@@ -66,7 +66,7 @@ public partial class AlphaWorkflowTests
         var view = Assert.IsType<DraftView>((await f.Service.SaveDraftAsync(id, f.Input(), Key(), default)).data);
         Assert.Equal(250, view.TotalCents);
         Assert.Equal(1, view.Revision);
-        Assert.Equal("local-entered-price-estimate", view.CalculationBasis);
+        Assert.Equal(AlphaService.CatalogCalculationBasis, view.CalculationBasis);
         await AssertStatus(409, () => f.Service.SaveDraftAsync(id, f.Input(), Key(), default));
         var next = f.Input(); next.ExpectedRevision = 1;
         Assert.Equal(2, Assert.IsType<DraftView>((await f.Service.SaveDraftAsync(id, next, Key(), default)).data).Revision);
@@ -211,7 +211,11 @@ public partial class AlphaWorkflowTests
         using var f = await Fixture.Create();
         var first = Guid.NewGuid(); await f.Service.SaveDraftAsync(first, f.Input(), Key(), default);
         await f.Service.CompleteDraftAsync(first, new() { ExpectedRevision = 1 }, Key(), default);
+        // Only an unpriced product can be sold in another currency, and only as an explicit override.
+        var unpriced = new Product { OrganizationId = f.Actor.OrganizationId, CategoryId = f.Product.CategoryId, Name = "Imported", Sku = "IMPORTED" };
+        f.Context.Add(unpriced); await f.Context.SaveChangesAsync(); f.Context.ChangeTracker.Clear();
         var usd = f.Input(); usd.Currency = "USD";
+        usd.Lines = [new() { ProductId = unpriced.Id, Quantity = 2, UnitPriceCents = 125, PriceOverrideReason = "Imported stock" }];
         await f.Service.SaveDraftAsync(Guid.NewGuid(), usd, Key(), default);
         var rows = Assert.IsType<List<ActivityView>>((await f.Service.ActivityAsync(f.Actor.OrganizationId, null, default)).data);
         Assert.Contains(rows, x => x.Currency == "PKR" && x.Completed && x.Count == 1 && x.AmountCents == 250 && x.Quantity == 2);
@@ -463,7 +467,7 @@ public partial class AlphaWorkflowTests
         public Session Session { get; } = new() { RefreshTokenHash = "SESSION", ExpiresOn = DateTime.UtcNow.AddHours(1) };
         public Location Store { get; } = new() { Name = "Store", IsActive = true };
         public Register Register { get; } = new() { Name = "Register", IsActive = true };
-        public Product Product { get; } = new() { Name = "Coffee", Sku = "COFFEE", Barcode = "COFFEE" };
+        public Product Product { get; } = new() { Name = "Coffee", Sku = "COFFEE", Barcode = "COFFEE", PriceCents = 125, Currency = "PKR" };
         public IUnitOfWork UnitOfWork { get; }
         public AlphaService Service => For(Actor, Session);
         public AlphaService For(User user, Session session) => new(UnitOfWork, new ActorContext(user, session), new PasswordHasher<User>());
