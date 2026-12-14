@@ -28,6 +28,7 @@ public interface IAlphaRepository
     Task<List<TResult>> ListAsync<T, TResult>(Expression<Func<T, bool>> filter, Expression<Func<T, TResult>> select, int take, CancellationToken ct) where T : Entity;
     Task<List<ShiftSales>> ShiftSalesAsync(Guid[] shiftIds, CancellationToken ct);
     Task<List<CurrencyTotals>> CompletedTotalsAsync(Expression<Func<CheckoutDraft, bool>> filter, CancellationToken ct);
+    Task<DataListResponse<AuditEventView>> AuditEventsAsync(Expression<Func<AuditEvent, bool>> filter, Pagination page, CancellationToken ct);
     Task<List<T>> TrackedListAsync<T>(Expression<Func<T, bool>> filter, CancellationToken ct) where T : Entity;
     Task<DataListResponse<StockView>> StockAsync(Guid organizationId, Guid storeId, string? search, bool lowStockOnly, Pagination page, CancellationToken ct);
     Task<StockCounts> StockCountsAsync(Guid organizationId, Guid? storeId, CancellationToken ct);

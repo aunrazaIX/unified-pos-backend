@@ -50,6 +50,18 @@ public static class InsightsDTO
     public record PlatformOrganizationSummary(Guid OrganizationId, string Name, string Currency, int Stores, int Registers, CurrencyAmount[] TodaySales);
     public record CsvFile(byte[] Content, string FileName);
 
+    public class AuditEventQuery
+    {
+        public DateTime? From { get; set; }
+        public DateTime? To { get; set; }
+        public Guid? StoreId { get; set; }
+        public Guid? ActorId { get; set; }
+        public Guid? EntityId { get; set; }
+        // Prefix match, e.g. "Alpha.Discount".
+        [StringLength(100)] public string? Action { get; set; }
+    }
+    public record AuditEventView(Guid Id, string Action, Guid EntityId, Guid? StoreId, Guid ActorId, string ActorName, string? Reason, DateTime CreatedAt);
+
     // Raw aggregates projected by the repository before labels are attached.
     public record SalesBucket(string Currency, string Key, int TransactionCount, long TotalCents, long SubtotalCents, long TaxCents, long CashCents, long CardCents);
     public record StockCounts(int Low, int Out);

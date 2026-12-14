@@ -9,6 +9,11 @@ namespace UnifiedPOS.Infrastructure.Repositories;
 
 public sealed partial class AlphaRepository
 {
+    // Actor names are resolved in the same query; operation payloads and credentials are never part of an audit event.
+    public Task<DataListResponse<AuditEventView>> AuditEventsAsync(Expression<Func<AuditEvent, bool>> filter, Pagination page, CancellationToken ct) =>
+        RepositoryQuery.PageAsync(context.Set<AuditEvent>(), filter, x => new AuditEventView(x.Id, x.Action, x.EntityId, x.LocationId, x.ActorId,
+            context.Set<User>().Where(u => u.Id == x.ActorId).Select(u => u.DisplayName == "" ? u.UserName : u.DisplayName).FirstOrDefault() ?? "", x.Reason, x.CreatedOn), page, ct);
+
     public Task<List<T>> TrackedListAsync<T>(Expression<Func<T, bool>> filter, CancellationToken ct) where T : Entity => context.Set<T>().Where(filter).ToListAsync(ct);
 
     // Every sellable organization product, left-joined to this store's stock row; products without a row are "untracked".

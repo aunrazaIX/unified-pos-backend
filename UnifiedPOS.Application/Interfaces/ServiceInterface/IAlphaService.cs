@@ -79,6 +79,7 @@ public interface IAlphaService
     Task<ResponseMessage> DiscountSettingsAsync(Guid organizationId, CancellationToken ct);
     Task<ResponseMessage> SaveDiscountSettingsAsync(Guid organizationId, DiscountSettingsInput model, string key, CancellationToken ct);
     Task<ResponseMessage> ApproveDiscountAsync(Guid draftId, DiscountApprovalInput model, string key, CancellationToken ct);
+    Task<ResponseMessage> AuditEventsAsync(Guid organizationId, UnifiedPOS.Application.DTOs.InsightsDTO.AuditEventQuery query, Pagination page, CancellationToken ct);
     Task<ResponseMessage> CustomersAsync(Guid organizationId, Pagination page, CancellationToken ct);
     Task<ResponseMessage> CustomerAsync(Guid id, CancellationToken ct);
     Task<ResponseMessage> CreateCustomerAsync(Guid organizationId, CustomerInput model, string key, CancellationToken ct);
