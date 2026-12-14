@@ -55,6 +55,7 @@ public sealed partial class AlphaService
             if (coupon != null && await Repository.AnyAsync<DiscountConfiguration>(x => x.OrganizationId == organizationId && x.Coupon == coupon && x.Id != row.Id, ct))
                 throw DiscountValidation.Error("application.coupon", "Coupon is already reserved by another discount in this organization.");
             row.Name = value.Name; row.Currency = organization.Currency; row.Type = DiscountValidation.TypeOf(value.Benefit);
+            // Editing an active discount takes it out of execution until it is re-activated.
             row.State = "draft"; row.Coupon = coupon;
             row.ConfigurationJson = JsonSerializer.Serialize(value, JsonOptions);
             if (row.ConfigurationJson.Length > 65536) throw DiscountValidation.Error("configuration", "Configuration exceeds 65536 characters.");
@@ -72,11 +73,19 @@ public sealed partial class AlphaService
         return await MutateAsync("Alpha.Discount.Lifecycle", key, new { organizationId, id, model }, async () =>
         {
             await DiscountOrganizationAsync(organizationId, ct);
-            if (model.State is not ("draft" or "configured" or "paused" or "archived")) throw DiscountValidation.Error("state", "Choose draft, configured, paused or archived. None enables execution.");
+            if (model.State is not ("draft" or "configured" or DiscountEngine.ActiveState or "paused" or "archived")) throw DiscountValidation.Error("state", "Choose draft, configured, active, paused or archived. Only active discounts execute at checkout.");
             var row = await FindDiscountAsync(organizationId, id, ct);
             if (model.ExpectedRevision != row.Revision) throw PosException.Conflict("Discount revision changed. Reload before changing lifecycle.");
-            if (row.State == "archived" || row.State == model.State || (model.State == "paused" && row.State != "configured"))
+            if (row.State == "archived" || row.State == model.State || (model.State == "paused" && row.State is not ("configured" or DiscountEngine.ActiveState))
+                || (model.State == DiscountEngine.ActiveState && row.State is not ("configured" or "paused")))
                 throw PosException.Conflict("Lifecycle transition is not permitted.");
+            if (model.State == DiscountEngine.ActiveState)
+            {
+                var current = await DiscountViewAsync(row, ct);
+                var unsupported = DiscountEngine.UnsupportedFeatures(current.Configuration);
+                if (!current.Readiness.ConfigurationReady || unsupported.Count > 0)
+                    throw PosException.Conflict("Only ready configurations using executable features can be activated: " + string.Join(", ", unsupported.DefaultIfEmpty("unavailable-or-excluded-references")) + ".");
+            }
             if (model.State == "configured")
             {
                 var current = await DiscountViewAsync(row, ct);
@@ -156,21 +165,9 @@ public sealed partial class AlphaService
     }
     private static DiscountView BuildDiscountView(DiscountConfiguration row, ConfigurationInput value, DiscountExclusionPolicy? policy, Dictionary<string, string[]> errors)
     {
-        var blockers = new List<string> { "discount-application-not-implemented" };
+        var blockers = DiscountEngine.UnsupportedFeatures(value);
         if (errors.Count != 0) blockers.Add("unavailable-or-excluded-references");
-        switch (value.Benefit)
-        {
-            case NextVoucher: blockers.Add("voucher-integration-required"); break;
-            case Shipping: blockers.Add("shipping-integration-required"); break;
-            case Cashback: blockers.Add("award-ledger-and-settlement-required"); break;
-            case Loyalty: blockers.Add("loyalty-ledger-required"); break;
-            case Subscription: blockers.Add("subscription-billing-required"); break;
-        }
-        if (value.Audience.Kind != "everyone") blockers.Add("customer-eligibility-integration-required");
-        if (value.Usage.TotalUses.HasValue || value.Usage.UsesPerCustomer.HasValue) blockers.Add("redemption-ledger-required");
-        if (value.Application.Method == "coupon") blockers.Add("coupon-redemption-not-implemented");
-        if (value.Application.Method == "approval") blockers.Add("discount-approval-not-implemented");
-        if (value.Combination.Mode != "exclusive") blockers.Add("combination-evaluation-not-implemented");
-        return new(row.Id, row.OrganizationId, row.State, row.Revision, value, new(errors.Count == 0, false, blockers.ToArray()), policy?.Revision ?? 0, row.CreatedOn, row.ModifiedOn);
+        if (row.State != DiscountEngine.ActiveState) blockers.Add("not-active");
+        return new(row.Id, row.OrganizationId, row.State, row.Revision, value, new(errors.Count == 0, blockers.Count == 0, blockers.ToArray()), policy?.Revision ?? 0, row.CreatedOn, row.ModifiedOn);
     }
 }

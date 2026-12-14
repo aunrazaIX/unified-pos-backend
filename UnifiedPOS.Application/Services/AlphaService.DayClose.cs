@@ -86,7 +86,7 @@ public sealed partial class AlphaService
             new ReceiptStoreView(store.Id, store.Name, store.Address, store.City, store.Region, store.PostalCode, store.Country, store.ReceiptHeader, store.ReceiptFooter),
             sale.CompletedOn.Value, StoreTimeZone(store).Id, sale.CashierName, sale.RegisterName, sale.Currency, lines, sale.SubtotalCents,
             store.ShowTaxBreakdown ? sale.TaxAmountCents : null, sale.TaxEnabled, sale.TaxRateBasisPoints, sale.TaxMode, sale.TotalCents, tenders, sale.ChangeDueCents,
-            sale.PaymentStatus, ReceiptNotice, sale.CustomerName));
+            sale.PaymentStatus, ReceiptNotice, sale.CustomerName, sale.DiscountCents, MapDiscounts(sale.Discounts)));
     }
 
     // Completion binds the sale to the register's open drawer, refuses closed business days and allocates the store receipt number.

@@ -80,7 +80,34 @@ public static class AlphaDTO
         [Range(0, long.MaxValue)] public long ExpectedRevision { get; set; }
         // Optional customer of the same organization; the name is snapshotted on save.
         public Guid? CustomerId { get; set; }
+        // Applies an active coupon-method discount; matching ignores case.
+        [StringLength(64)] public string? CouponCode { get; set; }
+        // Applies an active manual-method discount the cashier selected.
+        public Guid? DiscountId { get; set; }
+        public ManualDiscountInput? ManualDiscount { get; set; }
     }
+    public class ManualDiscountInput
+    {
+        // Exactly one of AmountCents or BasisPoints.
+        [Range(1, 10_000_000_000)] public long? AmountCents { get; set; }
+        [Range(1, 10000)] public int? BasisPoints { get; set; }
+        [Required, StringLength(200, MinimumLength = 3)] public string Reason { get; set; } = "";
+        public Guid? ApprovalId { get; set; }
+    }
+    public class DiscountApprovalInput
+    {
+        public Guid RegisterId { get; set; }
+        [Range(1, 10000)] public int MaxBasisPoints { get; set; }
+        [Required, StringLength(200, MinimumLength = 3)] public string Reason { get; set; } = "";
+    }
+    public class DiscountSettingsInput
+    {
+        [Range(0, 10000)] public int CashierManualDiscountLimitBasisPoints { get; set; }
+        [Range(0, long.MaxValue)] public long ExpectedRevision { get; set; }
+    }
+    public record AppliedDiscountView(Guid? DiscountId, long? DiscountRevision, string Name, string Source, long AmountCents, string? Reason);
+    public record DiscountApprovalView(Guid ApprovalId, Guid DraftId, Guid StoreId, Guid RegisterId, int MaxBasisPoints, DateTime ExpiresAt);
+    public record DiscountSettingsView(Guid OrganizationId, int CashierManualDiscountLimitBasisPoints, long Revision);
     public class DraftInput : QuoteInput
     {
         public Guid? QuoteId { get; set; }
@@ -122,8 +149,8 @@ public static class AlphaDTO
     public record StoreProductPriceView(Guid StoreId, Guid ProductId, string Currency, long? CatalogPriceCents, long? StorePriceCents, long? EffectivePriceCents, long Revision);
     public record DraftLineView(Guid ProductId, string Name, string Sku, int Quantity, long UnitPriceCents, string PriceSource = "catalog", long? ServerPriceCents = null, string? PriceOverrideReason = null);
     public record QuoteLineView(Guid ProductId, int Quantity, long UnitPriceCents, long? ServerPriceCents, string PriceSource, long LineTotalCents);
-    public record DraftView(Guid Id, Guid OrganizationId, Guid StoreId, Guid RegisterId, Guid CashierId, string CashierName, string RegisterName, string Currency, string Status, string PaymentStatus, string CalculationBasis, long Revision, long TotalCents, long PlannedCashCents, long PlannedCardCents, DateTime CreatedAt, DateTime UpdatedAt, DateTime? CompletedAt, DraftLineView[] Lines, long SubtotalCents = 0, long TaxAmountCents = 0, bool TaxEnabled = false, int TaxRateBasisPoints = 0, TaxMode TaxMode = TaxMode.Exclusive, long AppliedTaxConfigurationRevision = 0, long ChangeDueCents = 0, TenderView[]? Tenders = null, Guid? ShiftId = null, long? ReceiptNumber = null, Guid? CustomerId = null, string? CustomerName = null);
+    public record DraftView(Guid Id, Guid OrganizationId, Guid StoreId, Guid RegisterId, Guid CashierId, string CashierName, string RegisterName, string Currency, string Status, string PaymentStatus, string CalculationBasis, long Revision, long TotalCents, long PlannedCashCents, long PlannedCardCents, DateTime CreatedAt, DateTime UpdatedAt, DateTime? CompletedAt, DraftLineView[] Lines, long SubtotalCents = 0, long TaxAmountCents = 0, bool TaxEnabled = false, int TaxRateBasisPoints = 0, TaxMode TaxMode = TaxMode.Exclusive, long AppliedTaxConfigurationRevision = 0, long ChangeDueCents = 0, TenderView[]? Tenders = null, Guid? ShiftId = null, long? ReceiptNumber = null, Guid? CustomerId = null, string? CustomerName = null, long DiscountCents = 0, AppliedDiscountView[]? Discounts = null);
     public record QuoteView(Guid QuoteId, Guid DraftId, Guid RegisterId, Guid StoreId, string Currency, long ExpectedRevision, DateTime ExpiresAt,
-        long SubtotalCents, long TaxAmountCents, long TotalCents, bool TaxEnabled, int TaxRateBasisPoints, TaxMode TaxMode, long TaxConfigurationRevision, QuoteLineView[]? Lines = null);
+        long SubtotalCents, long TaxAmountCents, long TotalCents, bool TaxEnabled, int TaxRateBasisPoints, TaxMode TaxMode, long TaxConfigurationRevision, QuoteLineView[]? Lines = null, long DiscountCents = 0, AppliedDiscountView[]? Discounts = null);
     public record ActivityView(string Currency, bool Completed, int Count, long Quantity, long AmountCents);
 }

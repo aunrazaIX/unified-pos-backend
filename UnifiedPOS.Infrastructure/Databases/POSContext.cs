@@ -178,9 +178,10 @@ namespace UnifiedPOS.Infrastructure.Databases
                 if (entry.State == EntityState.Deleted || parent == null || parent.OriginalValues.GetValue<DateTime?>(nameof(CheckoutDraft.CompletedOn)).HasValue)
                     throw new InvalidOperationException("Recorded tenders are immutable.");
             }
-            foreach (var entry in ChangeTracker.Entries<CheckoutDraftLine>().Where(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted))
+            foreach (var entry in ChangeTracker.Entries<Entity>().Where(e => e.Entity is CheckoutDraftLine or CheckoutDraftDiscount && e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted))
             {
-                var parent = ChangeTracker.Entries<CheckoutDraft>().SingleOrDefault(x => x.Entity.Id == entry.Entity.CheckoutDraftId);
+                var draftId = entry.Entity is CheckoutDraftLine line ? line.CheckoutDraftId : ((CheckoutDraftDiscount)entry.Entity).CheckoutDraftId;
+                var parent = ChangeTracker.Entries<CheckoutDraft>().SingleOrDefault(x => x.Entity.Id == draftId);
                 if (parent == null || parent.OriginalValues.GetValue<DateTime?>(nameof(CheckoutDraft.CompletedOn)).HasValue)
                     throw new InvalidOperationException("Load the unfinished draft before modifying its lines.");
             }

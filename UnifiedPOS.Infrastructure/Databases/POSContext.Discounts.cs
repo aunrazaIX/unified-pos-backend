@@ -21,14 +21,14 @@ public partial class POSContext
         discount.Property(x => x.ConfigurationJson).HasMaxLength(65536);
         discount.HasIndex(x => new { x.OrganizationId, x.Coupon }).IsUnique().HasFilter("[Coupon] IS NOT NULL");
         discount.HasIndex(x => new { x.OrganizationId, x.Name, x.Id });
-        discount.ToTable("DiscountConfiguration", t => t.HasCheckConstraint("CK_DiscountConfiguration_State", "[Revision] > 0 AND [State] IN ('draft','configured','paused','archived') AND ISJSON([ConfigurationJson]) = 1"));
+        discount.ToTable("DiscountConfiguration", t => t.HasCheckConstraint("CK_DiscountConfiguration_State", "[Revision] > 0 AND [State] IN ('draft','configured','active','paused','archived') AND ISJSON([ConfigurationJson]) = 1"));
 
         var version = model.Entity<DiscountConfigurationVersion>();
         version.HasOne<DiscountConfiguration>().WithMany().HasForeignKey(x => new { x.DiscountId, x.OrganizationId }).HasPrincipalKey(x => new { x.Id, x.OrganizationId });
         version.Property(x => x.ConfigurationJson).HasMaxLength(65536);
         version.Property(x => x.State).HasMaxLength(16);
         version.HasIndex(x => new { x.DiscountId, x.Revision }).IsUnique();
-        version.ToTable("DiscountConfigurationVersion", t => t.HasCheckConstraint("CK_DiscountConfigurationVersion_Values", "[Revision] > 0 AND [State] IN ('draft','configured','paused','archived') AND ISJSON([ConfigurationJson]) = 1"));
+        version.ToTable("DiscountConfigurationVersion", t => t.HasCheckConstraint("CK_DiscountConfigurationVersion_Values", "[Revision] > 0 AND [State] IN ('draft','configured','active','paused','archived') AND ISJSON([ConfigurationJson]) = 1"));
 
         var policy = model.Entity<DiscountExclusionPolicy>();
         policy.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId);

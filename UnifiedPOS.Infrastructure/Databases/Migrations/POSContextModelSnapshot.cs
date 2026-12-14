@@ -392,6 +392,9 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
                     b.Property<DateTime?>("DeletedOn")
                         .HasColumnType("datetime2");
 
+                    b.Property<long>("DiscountCents")
+                        .HasColumnType("bigint");
+
                     b.Property<DateTime>("ModifiedOn")
                         .HasColumnType("datetime2");
 
@@ -480,9 +483,71 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
                         {
                             t.HasCheckConstraint("CK_CheckoutDraft_Amounts", "[TotalCents] >= 0 AND [TotalCents] <= 10000000000 AND [PlannedCashCents] >= 0 AND [PlannedCardCents] >= 0 AND [PlannedCashCents] + [PlannedCardCents] = [TotalCents] AND [Revision] > 0");
 
+                            t.HasCheckConstraint("CK_CheckoutDraft_Discount", "[DiscountCents] >= 0");
+
                             t.HasCheckConstraint("CK_CheckoutDraft_Payment", "[PaymentStatus] IN ('not-processed','recorded-externally') AND [ChangeDueCents] BETWEEN 0 AND 10000000000");
 
                             t.HasCheckConstraint("CK_CheckoutDraft_Tax", "[SubtotalCents] BETWEEN 0 AND 10000000000 AND [TaxAmountCents] BETWEEN 0 AND 10000000000 AND [SubtotalCents] + [TaxAmountCents] = [TotalCents] AND [TaxRateBasisPoints] BETWEEN 0 AND 10000 AND [TaxMode] IN (0,1) AND [AppliedTaxConfigurationRevision] >= 0 AND ([TaxEnabled] = 1 OR ([TaxAmountCents] = 0 AND [TaxRateBasisPoints] = 0))");
+                        });
+                });
+
+            modelBuilder.Entity("UnifiedPOS.Domain.Entities.CheckoutDraftDiscount", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<long>("AmountCents")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid?>("ApprovalId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("CheckoutDraftId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedOn")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("DiscountId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<long?>("DiscountRevision")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime>("ModifiedOn")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<byte[]>("Version")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ApprovalId");
+
+                    b.HasIndex("CheckoutDraftId");
+
+                    b.HasIndex("DiscountId");
+
+                    b.ToTable("CheckoutDraftDiscount", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_CheckoutDraftDiscount_Values", "[AmountCents] > 0 AND [Source] IN ('automatic','coupon','manual','cashier')");
                         });
                 });
 
@@ -742,6 +807,68 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
                     b.ToTable("DayClose");
                 });
 
+            modelBuilder.Entity("UnifiedPOS.Domain.Entities.DiscountApproval", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ApprovedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedOn")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("DraftId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("ExpiresOn")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("MaxBasisPoints")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("ModifiedOn")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<Guid>("RegisterId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("StoreId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("UsedOn")
+                        .HasColumnType("datetime2");
+
+                    b.Property<byte[]>("Version")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ApprovedBy");
+
+                    b.HasIndex("DraftId", "ExpiresOn");
+
+                    b.HasIndex("RegisterId", "StoreId");
+
+                    b.HasIndex("StoreId", "OrganizationId");
+
+                    b.ToTable("DiscountApproval", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_DiscountApproval_Values", "[MaxBasisPoints] BETWEEN 1 AND 10000");
+                        });
+                });
+
             modelBuilder.Entity("UnifiedPOS.Domain.Entities.DiscountConfiguration", b =>
                 {
                     b.Property<Guid>("Id")
@@ -805,7 +932,7 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
 
                     b.ToTable("DiscountConfiguration", null, t =>
                         {
-                            t.HasCheckConstraint("CK_DiscountConfiguration_State", "[Revision] > 0 AND [State] IN ('draft','configured','paused','archived') AND ISJSON([ConfigurationJson]) = 1");
+                            t.HasCheckConstraint("CK_DiscountConfiguration_State", "[Revision] > 0 AND [State] IN ('draft','configured','active','paused','archived') AND ISJSON([ConfigurationJson]) = 1");
                         });
                 });
 
@@ -857,7 +984,7 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
 
                     b.ToTable("DiscountConfigurationVersion", null, t =>
                         {
-                            t.HasCheckConstraint("CK_DiscountConfigurationVersion_Values", "[Revision] > 0 AND [State] IN ('draft','configured','paused','archived') AND ISJSON([ConfigurationJson]) = 1");
+                            t.HasCheckConstraint("CK_DiscountConfigurationVersion_Values", "[Revision] > 0 AND [State] IN ('draft','configured','active','paused','archived') AND ISJSON([ConfigurationJson]) = 1");
                         });
                 });
 
@@ -1205,6 +1332,9 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<int>("CashierManualDiscountLimitBasisPoints")
+                        .HasColumnType("int");
+
                     b.Property<DateTime>("CreatedOn")
                         .HasColumnType("datetime2");
 
@@ -1212,6 +1342,9 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
                         .IsRequired()
                         .HasMaxLength(1000)
                         .HasColumnType("nvarchar(1000)");
+
+                    b.Property<long>("DiscountSettingsRevision")
+                        .HasColumnType("bigint");
 
                     b.Property<DateTime>("ModifiedOn")
                         .HasColumnType("datetime2");
@@ -1229,7 +1362,10 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
 
                     b.HasKey("Id");
 
-                    b.ToTable("Organization");
+                    b.ToTable("Organization", t =>
+                        {
+                            t.HasCheckConstraint("CK_Organization_ManualDiscountLimit", "[CashierManualDiscountLimitBasisPoints] BETWEEN 0 AND 10000 AND [DiscountSettingsRevision] >= 0");
+                        });
                 });
 
             modelBuilder.Entity("UnifiedPOS.Domain.Entities.OutboxMessage", b =>
@@ -2481,6 +2617,25 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("UnifiedPOS.Domain.Entities.CheckoutDraftDiscount", b =>
+                {
+                    b.HasOne("UnifiedPOS.Domain.Entities.DiscountApproval", null)
+                        .WithMany()
+                        .HasForeignKey("ApprovalId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("UnifiedPOS.Domain.Entities.CheckoutDraft", null)
+                        .WithMany("Discounts")
+                        .HasForeignKey("CheckoutDraftId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("UnifiedPOS.Domain.Entities.DiscountConfiguration", null)
+                        .WithMany()
+                        .HasForeignKey("DiscountId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
             modelBuilder.Entity("UnifiedPOS.Domain.Entities.CheckoutDraftLine", b =>
                 {
                     b.HasOne("UnifiedPOS.Domain.Entities.CheckoutDraft", null)
@@ -2519,6 +2674,29 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
                     b.HasOne("UnifiedPOS.Domain.Entities.Location", null)
                         .WithMany()
                         .HasForeignKey("LocationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("UnifiedPOS.Domain.Entities.DiscountApproval", b =>
+                {
+                    b.HasOne("UnifiedPOS.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("ApprovedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("UnifiedPOS.Domain.Entities.Register", null)
+                        .WithMany()
+                        .HasForeignKey("RegisterId", "StoreId")
+                        .HasPrincipalKey("Id", "LocationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("UnifiedPOS.Domain.Entities.Location", null)
+                        .WithMany()
+                        .HasForeignKey("StoreId", "OrganizationId")
+                        .HasPrincipalKey("Id", "OrganizationId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
@@ -2917,6 +3095,8 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
 
             modelBuilder.Entity("UnifiedPOS.Domain.Entities.CheckoutDraft", b =>
                 {
+                    b.Navigation("Discounts");
+
                     b.Navigation("Lines");
 
                     b.Navigation("Tenders");

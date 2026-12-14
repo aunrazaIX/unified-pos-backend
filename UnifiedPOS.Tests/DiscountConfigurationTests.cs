@@ -46,7 +46,7 @@ public partial class AlphaWorkflowTests
     };
 
     [Theory, MemberData(nameof(DiscountBenefits))]
-    public async Task EveryDiscountTypeSerializesValidatesPersistsAndNeverExecutes(string validJson, string invalidJson)
+    public async Task EveryDiscountTypeSerializesValidatesPersistsAndStaysInertUntilActive(string validJson, string invalidJson)
     {
         using var f = await Fixture.Create(); var platform = await f.AddActor(UserRole.PlatformAdmin, true);
         var service = f.For(platform.User, platform.Session);
@@ -55,7 +55,7 @@ public partial class AlphaWorkflowTests
         var response = DiscountData<DiscountView>(await service.SaveDiscountAsync(f.Actor.OrganizationId, null, input, 0, Key(), default));
         Assert.Equal(input.Benefit.GetType(), response.Configuration.Benefit.GetType());
         Assert.Equal("draft", response.State); Assert.False(response.Readiness.Executable);
-        Assert.Contains("discount-application-not-implemented", response.Readiness.Blockers);
+        Assert.Contains("not-active", response.Readiness.Blockers);
         var detail = DiscountData<DiscountView>(await service.DiscountAsync(f.Actor.OrganizationId, response.Id, default));
         Assert.Equal(response.Configuration.Benefit.GetType(), detail.Configuration.Benefit.GetType());
         var encoded = JsonSerializer.Serialize<Benefit>(detail.Configuration.Benefit, JsonOptions);

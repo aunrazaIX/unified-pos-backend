@@ -39,7 +39,7 @@ public static class DiscountDTO
     public sealed class LifecycleInput
     {
         [Range(1, long.MaxValue)] [JsonNumberHandling(JsonNumberHandling.Strict)] public long ExpectedRevision { get; set; }
-        [Required] [RegularExpression("^(draft|configured|paused|archived)$")] public string State { get; set; } = "";
+        [Required] [RegularExpression("^(draft|configured|active|paused|archived)$")] public string State { get; set; } = "";
     }
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
     [JsonNumberHandling(JsonNumberHandling.Strict)]

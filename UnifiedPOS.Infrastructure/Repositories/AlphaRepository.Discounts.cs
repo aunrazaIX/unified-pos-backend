@@ -14,7 +14,7 @@ public sealed partial class AlphaRepository
         var count = await query.CountAsync(ct);
         var items = await query.OrderBy(x => x.Name.ToUpper()).ThenBy(x => x.Name).ThenBy(x => x.Id)
             .Skip((page.CurrentPage - 1) * page.PageSize).Take(page.PageSize)
-            .Select(x => new DiscountSummary(x.Id, x.OrganizationId, x.Name, x.Type, x.Currency, x.State, x.Revision, false)).ToListAsync(ct);
+            .Select(x => new DiscountSummary(x.Id, x.OrganizationId, x.Name, x.Type, x.Currency, x.State, x.Revision, x.State == UnifiedPOS.Application.Services.DiscountEngine.ActiveState)).ToListAsync(ct);
         return new(items, count, page.CurrentPage, page.PageSize);
     }
     public async Task<DataListResponse<DiscountConfigurationVersion>> DiscountVersionsAsync(Guid organizationId, Guid discountId, Pagination page, CancellationToken ct)
