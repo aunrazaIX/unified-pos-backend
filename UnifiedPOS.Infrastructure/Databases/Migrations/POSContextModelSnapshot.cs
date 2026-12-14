@@ -382,6 +382,13 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
                         .HasMaxLength(3)
                         .HasColumnType("nvarchar(3)");
 
+                    b.Property<Guid?>("CustomerId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("CustomerName")
+                        .HasMaxLength(160)
+                        .HasColumnType("nvarchar(160)");
+
                     b.Property<DateTime?>("DeletedOn")
                         .HasColumnType("datetime2");
 
@@ -450,6 +457,8 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
                         .HasColumnType("rowversion");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("CustomerId");
 
                     b.HasIndex("ShiftId");
 
@@ -642,10 +651,22 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
                     b.Property<DateTime>("CreatedOn")
                         .HasColumnType("datetime2");
 
+                    b.Property<DateTime?>("DeletedOn")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Email")
+                        .HasMaxLength(254)
+                        .HasColumnType("nvarchar(254)");
+
                     b.Property<DateTime>("ModifiedOn")
                         .HasColumnType("datetime2");
 
                     b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("nvarchar(160)");
+
+                    b.Property<string>("Notes")
                         .IsRequired()
                         .HasMaxLength(1000)
                         .HasColumnType("nvarchar(1000)");
@@ -657,6 +678,12 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("nvarchar(20)");
 
+                    b.Property<long>("Revision")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(1L);
+
                     b.Property<byte[]>("Version")
                         .IsConcurrencyToken()
                         .IsRequired()
@@ -667,7 +694,10 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
 
                     b.HasIndex("OrganizationId", "Phone");
 
-                    b.ToTable("Customer");
+                    b.ToTable("Customer", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Customer_Revision", "[Revision] > 0");
+                        });
                 });
 
             modelBuilder.Entity("UnifiedPOS.Domain.Entities.DayClose", b =>
@@ -2400,6 +2430,11 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
                         .HasForeignKey("CashierId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("UnifiedPOS.Domain.Entities.Customer", null)
+                        .WithMany()
+                        .HasForeignKey("CustomerId")
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("UnifiedPOS.Domain.Entities.Organization", null)
                         .WithMany()

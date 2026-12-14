@@ -44,6 +44,7 @@ public sealed partial class AlphaService
         var draft = await EditableDraftAsync(id, model, store, ct);
         var lines = await PriceLinesAsync(model, store, ct);
         var amounts = CalculateTotals(lines, store);
+        var customer = await DraftCustomerAsync(model.CustomerId, ct);
         if (model.QuoteId.HasValue)
         {
             var quote = await Repository.FindAsync<CheckoutQuote>(x => x.Id == model.QuoteId.Value, ct);
@@ -70,6 +71,8 @@ public sealed partial class AlphaService
         draft.TaxMode = amounts.TaxMode;
         draft.AppliedTaxConfigurationRevision = store.TaxConfigurationRevision;
         draft.PlannedCashCents = model.PlannedCashCents;
+        draft.CustomerId = customer?.Id;
+        draft.CustomerName = customer?.Name;
         draft.PlannedCardCents = model.PlannedCardCents;
         foreach (var old in draft.Lines.Where(x => !ids.Contains(x.ProductId)).ToArray()) { Repository.Remove(old); draft.Lines.Remove(old); }
         foreach (var priced in lines)
@@ -91,6 +94,7 @@ public sealed partial class AlphaService
         await EditableDraftAsync(id, model, store, ct);
         var lines = await PriceLinesAsync(model, store, ct);
         var amounts = CalculateTotals(lines, store);
+        await DraftCustomerAsync(model.CustomerId, ct);
         var quote = new CheckoutQuote { DraftId = id, CashierId = ActorId, RegisterId = register.Id,
             Fingerprint = QuoteFingerprint(id, model, store, lines), ExpiresOn = DateTime.UtcNow.AddMinutes(15) };
         Repository.Add(quote);
@@ -127,7 +131,7 @@ public sealed partial class AlphaService
     // Resolved server prices are part of the fingerprint, so a catalog or store price change invalidates outstanding quotes.
     private static string QuoteFingerprint(Guid id, QuoteInput model, Location store, PricedLine[] lines) => OperationHash.Of(new
     {
-        DraftId = id, model.RegisterId, model.Currency, model.ExpectedRevision, StoreId = store.Id, store.OrganizationId,
+        DraftId = id, model.RegisterId, model.Currency, model.ExpectedRevision, model.CustomerId, StoreId = store.Id, store.OrganizationId,
         store.TaxEnabled, store.TaxRateBasisPoints, store.TaxMode, store.TaxConfigurationRevision,
         Lines = lines.OrderBy(x => x.Product.Id).Select(x => new { ProductId = x.Product.Id, x.Quantity, x.UnitPriceCents, x.ServerPriceCents, x.PriceSource, x.PriceOverrideReason }).ToArray()
     });
@@ -241,5 +245,5 @@ public sealed partial class AlphaService
     private static DraftView MapDraft(CheckoutDraft x) => new(x.Id, x.OrganizationId, x.StoreId, x.RegisterId, x.CashierId, x.CashierName, x.RegisterName, x.Currency,
         x.CompletedOn.HasValue ? "completed" : "draft", x.PaymentStatus, x.Lines.Any(l => l.PriceSource == OverridePriceSource) ? OverrideCalculationBasis : CatalogCalculationBasis, x.Revision, x.TotalCents, x.PlannedCashCents, x.PlannedCardCents, x.CreatedOn, x.ModifiedOn, x.CompletedOn,
         x.Lines.Select(l => new DraftLineView(l.ProductId, l.Name, l.Sku, l.Quantity, l.UnitPriceCents, l.PriceSource, l.ServerPriceCents, l.PriceOverrideReason)).ToArray(), x.SubtotalCents, x.TaxAmountCents, x.TaxEnabled, x.TaxRateBasisPoints, x.TaxMode, x.AppliedTaxConfigurationRevision,
-        x.ChangeDueCents, x.Tenders.OrderBy(t => t.Sequence).Select(t => new TenderView(t.Method, t.AmountCents, t.CashReceivedCents, t.ChangeCents)).ToArray(), x.ShiftId, x.ReceiptNumber);
+        x.ChangeDueCents, x.Tenders.OrderBy(t => t.Sequence).Select(t => new TenderView(t.Method, t.AmountCents, t.CashReceivedCents, t.ChangeCents)).ToArray(), x.ShiftId, x.ReceiptNumber, x.CustomerId, x.CustomerName);
 }

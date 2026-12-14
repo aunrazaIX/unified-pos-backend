@@ -55,7 +55,7 @@ namespace UnifiedPOS.Application.Services
         }
         protected async Task EnsureCustomerAsync(Guid? id, CancellationToken ct)
         {
-            if (id.HasValue && !await uow.CustomerRepository.AnyCustomersAsync(x => x.Id == id && x.OrganizationId == OrgId, ct)) throw PosException.Missing();
+            if (id.HasValue && !await uow.CustomerRepository.AnyCustomersAsync(x => x.Id == id && x.OrganizationId == OrgId && x.DeletedOn == null, ct)) throw PosException.Missing();
         }
         protected void Audit(string action, Guid id, Guid? locationId = null, string? reason = null) => uow.AuditRepository.AddAuditEvent(new AuditEvent
         {

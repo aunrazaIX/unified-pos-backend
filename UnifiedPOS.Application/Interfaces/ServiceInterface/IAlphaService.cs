@@ -76,4 +76,9 @@ public interface IAlphaService
     Task<Insights.CsvFile> ExportTopProductsAsync(Guid organizationId, Insights.ReportQuery query, CancellationToken ct);
     Task<ResponseMessage> StoreSummaryAsync(Guid storeId, CancellationToken ct);
     Task<ResponseMessage> PlatformSummaryAsync(Pagination page, CancellationToken ct);
+    Task<ResponseMessage> CustomersAsync(Guid organizationId, Pagination page, CancellationToken ct);
+    Task<ResponseMessage> CustomerAsync(Guid id, CancellationToken ct);
+    Task<ResponseMessage> CreateCustomerAsync(Guid organizationId, CustomerInput model, string key, CancellationToken ct);
+    Task<ResponseMessage> UpdateCustomerAsync(Guid id, CustomerUpdateInput model, string key, CancellationToken ct);
+    Task<ResponseMessage> DeleteCustomerAsync(Guid id, RevisionInput model, string key, CancellationToken ct);
 }

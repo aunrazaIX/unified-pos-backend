@@ -46,6 +46,15 @@ public static class AlphaDTO
         [Range(0, 10000000000L)] public long? UnitPriceCents { get; set; }
         [StringLength(200)] public string? PriceOverrideReason { get; set; }
     }
+    public class CustomerInput
+    {
+        [Required, StringLength(160, MinimumLength = 1)] public string Name { get; set; } = "";
+        [StringLength(20), RegularExpression(@"^\+?[0-9][0-9 ()-]{4,19}$")] public string? Phone { get; set; }
+        [StringLength(254), EmailAddress] public string? Email { get; set; }
+        [StringLength(1000)] public string Notes { get; set; } = "";
+    }
+    public class CustomerUpdateInput : CustomerInput { [Range(1, long.MaxValue)] public long ExpectedRevision { get; set; } }
+    public record CustomerView(Guid Id, Guid OrganizationId, string Name, string? Phone, string? Email, string Notes, long Revision, DateTime CreatedAt, DateTime UpdatedAt);
     public class ProductUpdateInput
     {
         [Range(1, long.MaxValue)] public long ExpectedRevision { get; set; }
@@ -69,6 +78,8 @@ public static class AlphaDTO
         [Required, RegularExpression("^(PKR|USD|EUR|GBP|AED|CAD|AUD)$")] public string Currency { get; set; } = "";
         [Required, MinLength(1), MaxLength(100)] public DraftLineInput[] Lines { get; set; } = [];
         [Range(0, long.MaxValue)] public long ExpectedRevision { get; set; }
+        // Optional customer of the same organization; the name is snapshotted on save.
+        public Guid? CustomerId { get; set; }
     }
     public class DraftInput : QuoteInput
     {
@@ -111,7 +122,7 @@ public static class AlphaDTO
     public record StoreProductPriceView(Guid StoreId, Guid ProductId, string Currency, long? CatalogPriceCents, long? StorePriceCents, long? EffectivePriceCents, long Revision);
     public record DraftLineView(Guid ProductId, string Name, string Sku, int Quantity, long UnitPriceCents, string PriceSource = "catalog", long? ServerPriceCents = null, string? PriceOverrideReason = null);
     public record QuoteLineView(Guid ProductId, int Quantity, long UnitPriceCents, long? ServerPriceCents, string PriceSource, long LineTotalCents);
-    public record DraftView(Guid Id, Guid OrganizationId, Guid StoreId, Guid RegisterId, Guid CashierId, string CashierName, string RegisterName, string Currency, string Status, string PaymentStatus, string CalculationBasis, long Revision, long TotalCents, long PlannedCashCents, long PlannedCardCents, DateTime CreatedAt, DateTime UpdatedAt, DateTime? CompletedAt, DraftLineView[] Lines, long SubtotalCents = 0, long TaxAmountCents = 0, bool TaxEnabled = false, int TaxRateBasisPoints = 0, TaxMode TaxMode = TaxMode.Exclusive, long AppliedTaxConfigurationRevision = 0, long ChangeDueCents = 0, TenderView[]? Tenders = null, Guid? ShiftId = null, long? ReceiptNumber = null);
+    public record DraftView(Guid Id, Guid OrganizationId, Guid StoreId, Guid RegisterId, Guid CashierId, string CashierName, string RegisterName, string Currency, string Status, string PaymentStatus, string CalculationBasis, long Revision, long TotalCents, long PlannedCashCents, long PlannedCardCents, DateTime CreatedAt, DateTime UpdatedAt, DateTime? CompletedAt, DraftLineView[] Lines, long SubtotalCents = 0, long TaxAmountCents = 0, bool TaxEnabled = false, int TaxRateBasisPoints = 0, TaxMode TaxMode = TaxMode.Exclusive, long AppliedTaxConfigurationRevision = 0, long ChangeDueCents = 0, TenderView[]? Tenders = null, Guid? ShiftId = null, long? ReceiptNumber = null, Guid? CustomerId = null, string? CustomerName = null);
     public record QuoteView(Guid QuoteId, Guid DraftId, Guid RegisterId, Guid StoreId, string Currency, long ExpectedRevision, DateTime ExpiresAt,
         long SubtotalCents, long TaxAmountCents, long TotalCents, bool TaxEnabled, int TaxRateBasisPoints, TaxMode TaxMode, long TaxConfigurationRevision, QuoteLineView[]? Lines = null);
     public record ActivityView(string Currency, bool Completed, int Count, long Quantity, long AmountCents);

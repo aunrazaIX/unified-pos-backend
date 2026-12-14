@@ -55,7 +55,7 @@ public static class OperationsDTO
     public record ReceiptLineView(Guid ProductId, string Name, string Sku, int Quantity, long UnitPriceCents, long LineTotalCents, string PriceSource);
     public record ReceiptView(Guid SaleId, long? ReceiptNumber, ReceiptStoreView Store, DateTime CompletedAt, string TimeZoneId, string CashierName, string RegisterName,
         string Currency, ReceiptLineView[] Lines, long SubtotalCents, long? TaxAmountCents, bool TaxEnabled, int TaxRateBasisPoints, TaxMode TaxMode, long TotalCents,
-        TenderView[] Tenders, long ChangeDueCents, string PaymentStatus, string Notice);
+        TenderView[] Tenders, long ChangeDueCents, string PaymentStatus, string Notice, string? CustomerName = null);
 
     // Aggregates projected by the repository.
     public record ShiftSales(Guid ShiftId, int SalesCount, long CashSalesCents);

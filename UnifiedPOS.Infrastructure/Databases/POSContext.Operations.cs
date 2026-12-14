@@ -75,6 +75,14 @@ public partial class POSContext
         modelBuilder.Entity<Location>().Property(x => x.Longitude).HasPrecision(9, 6);
         modelBuilder.Entity<Location>().ToTable("Location", t => t.HasCheckConstraint("CK_Location_Coordinates",
             "([Latitude] IS NULL AND [Longitude] IS NULL) OR ([Latitude] BETWEEN -90 AND 90 AND [Longitude] BETWEEN -180 AND 180)"));
+        var customer = modelBuilder.Entity<Customer>();
+        customer.Property(x => x.Name).HasMaxLength(160);
+        customer.Property(x => x.Email).HasMaxLength(254);
+        customer.Property(x => x.Notes).HasMaxLength(1000);
+        customer.Property(x => x.Revision).IsConcurrencyToken().HasDefaultValue(1L);
+        customer.ToTable("Customer", t => t.HasCheckConstraint("CK_Customer_Revision", "[Revision] > 0"));
+        modelBuilder.Entity<CheckoutDraft>().HasOne<Customer>().WithMany().HasForeignKey(x => x.CustomerId);
+        modelBuilder.Entity<CheckoutDraft>().Property(x => x.CustomerName).HasMaxLength(160);
         modelBuilder.Entity<Location>().Property(x => x.ReceiptFooter).HasMaxLength(500);
         modelBuilder.Entity<Location>().Property(x => x.ShowTaxBreakdown).HasDefaultValue(true);
     }
