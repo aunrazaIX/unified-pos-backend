@@ -6,6 +6,10 @@ namespace UnifiedPOS.API.Controllers;
 
 public sealed partial class AlphaController
 {
+    [EndpointDescription("Read-only duplicate check using the exact and similar-name rules product creation enforces. Same personas as the customer directory. Exact matches block creation (409); similar IDs go in confirmedSimilarIds.")]
+    [ProducesResponseType(typeof(Envelope<DuplicateCheckView>), 200)]
+    [HttpGet("organizations/{organizationId:guid}/products/duplicates")] public Task<ResponseMessage> ProductDuplicates(Guid organizationId, [FromQuery] DuplicateQuery query, CancellationToken ct) => service.ProductDuplicatesAsync(organizationId, query, ct);
+
     [EndpointDescription("Organization customers, paginated; searchString matches name or phone. Platform read-only; Owner/Admin; selected-store Manager; Cashier with an assigned register. Deleted customers are hidden.")]
     [ProducesResponseType(typeof(Envelope<DataListResponse<CustomerView>>), 200)]
     [HttpGet("organizations/{organizationId:guid}/customers")] public Task<ResponseMessage> Customers(Guid organizationId, [FromQuery] Pagination page, CancellationToken ct) => service.CustomersAsync(organizationId, page, ct);

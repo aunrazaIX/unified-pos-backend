@@ -110,10 +110,10 @@ public sealed partial class AlphaService
         var sku = model.Sku.Trim().ToUpperInvariant();
         var barcode = string.IsNullOrWhiteSpace(model.Barcode) ? null : model.Barcode.Trim().ToUpperInvariant();
         if (normalized.Length == 0 || sku.Length == 0 || string.IsNullOrWhiteSpace(model.Category)) throw PosException.Invalid("Name, SKU and category are required.");
-        if (await Repository.AnyAsync<Product>(x => x.OrganizationId == organizationId && (x.Sku == sku || x.Barcode == sku || (barcode != null && (x.Barcode == barcode || x.Sku == barcode)) || x.NormalizedName == normalized), ct))
+        if (await Repository.AnyAsync(ExactProductMatch(organizationId, normalized, sku, barcode), ct))
             throw PosException.Conflict("A product with the same SKU, barcode or normalized name already exists.");
-        var similar = await Repository.PageAsync<Product, object>(x => x.OrganizationId == organizationId && x.MergedIntoId == null && (x.Name.Contains(name) || name.Contains(x.Name) || (x.NormalizedName != null && (x.NormalizedName.Contains(normalized) || normalized.Contains(x.NormalizedName)))) && !model.ConfirmedSimilarIds.Contains(x.Id),
-            x => new { x.Id, x.Name, x.Sku }, new Pagination { PageSize = 100 }, ct);
+        var similar = await Repository.PageAsync(SimilarProductMatch(organizationId, name, normalized, model.ConfirmedSimilarIds),
+            x => (object)new { x.Id, x.Name, x.Sku }, new Pagination { PageSize = 100 }, ct);
         if (similar.TotalCount > 0) throw new ProductConflictException(similar);
         var categoryName = model.Category.Trim();
         var category = await Repository.FindAsync<Category>(x => x.OrganizationId == organizationId && x.Name == categoryName, ct);

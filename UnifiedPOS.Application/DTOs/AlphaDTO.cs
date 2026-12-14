@@ -46,6 +46,15 @@ public static class AlphaDTO
         [Range(0, 10000000000L)] public long? UnitPriceCents { get; set; }
         [StringLength(200)] public string? PriceOverrideReason { get; set; }
     }
+    public class DuplicateQuery
+    {
+        [StringLength(200)] public string? Name { get; set; }
+        [StringLength(64)] public string? Sku { get; set; }
+        [StringLength(64)] public string? Barcode { get; set; }
+    }
+    public record DuplicateMatchView(Guid Id, string Name, string Sku, string? Barcode, Guid? MergedIntoId);
+    // blocksCreate: an exact SKU/barcode/normalized-name match makes product creation return 409; similar matches must be listed in confirmedSimilarIds.
+    public record DuplicateCheckView(DuplicateMatchView[] Exact, DuplicateMatchView[] Similar, bool BlocksCreate);
     public class CustomerInput
     {
         [Required, StringLength(160, MinimumLength = 1)] public string Name { get; set; } = "";

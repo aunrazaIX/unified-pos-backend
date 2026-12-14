@@ -4549,6 +4549,114 @@
         }
       }
     },
+    "/api/v1/alpha/organizations/{organizationId}/products/duplicates": {
+      "get": {
+        "tags": [
+          "Alpha"
+        ],
+        "description": "Read-only duplicate check using the exact and similar-name rules product creation enforces. Same personas as the customer directory. Exact matches block creation (409); similar IDs go in confirmedSimilarIds.",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Name",
+            "in": "query",
+            "schema": {
+              "maxLength": 200,
+              "minLength": 0,
+              "type": "string"
+            }
+          },
+          {
+            "name": "Sku",
+            "in": "query",
+            "schema": {
+              "maxLength": 64,
+              "minLength": 0,
+              "type": "string"
+            }
+          },
+          {
+            "name": "Barcode",
+            "in": "query",
+            "schema": {
+              "maxLength": 64,
+              "minLength": 0,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeOfDuplicateCheckView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/alpha/organizations/{organizationId}/customers": {
       "get": {
         "tags": [
@@ -15222,6 +15330,66 @@
           }
         }
       },
+      "DuplicateCheckView": {
+        "required": [
+          "exact",
+          "similar",
+          "blocksCreate"
+        ],
+        "type": "object",
+        "properties": {
+          "exact": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DuplicateMatchView"
+            }
+          },
+          "similar": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DuplicateMatchView"
+            }
+          },
+          "blocksCreate": {
+            "type": "boolean"
+          }
+        }
+      },
+      "DuplicateMatchView": {
+        "required": [
+          "id",
+          "name",
+          "sku",
+          "barcode",
+          "mergedIntoId"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "sku": {
+            "type": "string"
+          },
+          "barcode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "mergedIntoId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
       "EligibilityReference": {
         "required": [
           "provider",
@@ -15968,6 +16136,32 @@
               },
               {
                 "$ref": "#/components/schemas/DraftView"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "EnvelopeOfDuplicateCheckView": {
+        "required": [
+          "success",
+          "data",
+          "message"
+        ],
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean"
+          },
+          "data": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DuplicateCheckView"
               }
             ]
           },
