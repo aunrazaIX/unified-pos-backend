@@ -174,6 +174,7 @@ public sealed partial class AlphaService
             (store.TaxEnabled ? store.TaxRateBasisPoints : 0) != draft.TaxRateBasisPoints || store.TaxMode != draft.TaxMode)
             throw PosException.Conflict("Store tax settings changed. Request a new quote, review totals and save the draft before completing.");
         if (model.Tenders != null) RecordTenders(draft, model.Tenders);
+        await AttachCompletionAsync(draft, store, ct);
         draft.CompletedOn = DateTime.UtcNow;
         draft.ModifiedOn = draft.CompletedOn.Value;
         draft.Revision++;
@@ -240,5 +241,5 @@ public sealed partial class AlphaService
     private static DraftView MapDraft(CheckoutDraft x) => new(x.Id, x.OrganizationId, x.StoreId, x.RegisterId, x.CashierId, x.CashierName, x.RegisterName, x.Currency,
         x.CompletedOn.HasValue ? "completed" : "draft", x.PaymentStatus, x.Lines.Any(l => l.PriceSource == OverridePriceSource) ? OverrideCalculationBasis : CatalogCalculationBasis, x.Revision, x.TotalCents, x.PlannedCashCents, x.PlannedCardCents, x.CreatedOn, x.ModifiedOn, x.CompletedOn,
         x.Lines.Select(l => new DraftLineView(l.ProductId, l.Name, l.Sku, l.Quantity, l.UnitPriceCents, l.PriceSource, l.ServerPriceCents, l.PriceOverrideReason)).ToArray(), x.SubtotalCents, x.TaxAmountCents, x.TaxEnabled, x.TaxRateBasisPoints, x.TaxMode, x.AppliedTaxConfigurationRevision,
-        x.ChangeDueCents, x.Tenders.OrderBy(t => t.Sequence).Select(t => new TenderView(t.Method, t.AmountCents, t.CashReceivedCents, t.ChangeCents)).ToArray());
+        x.ChangeDueCents, x.Tenders.OrderBy(t => t.Sequence).Select(t => new TenderView(t.Method, t.AmountCents, t.CashReceivedCents, t.ChangeCents)).ToArray(), x.ShiftId, x.ReceiptNumber);
 }

@@ -2,6 +2,7 @@ using UnifiedPOS.Application.Common;
 using static UnifiedPOS.Application.DTOs.AlphaDTO;
 using static UnifiedPOS.Application.DTOs.OrganizationDTO;
 using Discount = UnifiedPOS.Application.DTOs.DiscountDTO;
+using Operations = UnifiedPOS.Application.DTOs.OperationsDTO;
 namespace UnifiedPOS.Application.Interfaces.ServiceInterface;
 
 public interface IAlphaService
@@ -49,4 +50,16 @@ public interface IAlphaService
     Task<ResponseMessage> SaveDraftAsync(Guid id, DraftInput model, string key, CancellationToken ct);
     Task<ResponseMessage> CompleteDraftAsync(Guid id, CompleteDraftInput model, string key, CancellationToken ct);
     Task<ResponseMessage> DeleteDraftAsync(Guid id, RevisionInput model, string key, CancellationToken ct);
+    Task<ResponseMessage> OpenShiftAsync(Guid registerId, Operations.OpenShiftInput model, string key, CancellationToken ct);
+    Task<ResponseMessage> CurrentShiftAsync(Guid registerId, CancellationToken ct);
+    Task<ResponseMessage> StoreShiftsAsync(Guid storeId, Operations.ShiftQuery query, Pagination page, CancellationToken ct);
+    Task<ResponseMessage> ShiftAsync(Guid id, CancellationToken ct);
+    Task<ResponseMessage> CashMovementsAsync(Guid shiftId, Pagination page, CancellationToken ct);
+    Task<ResponseMessage> AddCashMovementAsync(Guid shiftId, Operations.CashMovementInput model, string key, CancellationToken ct);
+    Task<ResponseMessage> CloseShiftAsync(Guid shiftId, Operations.CloseShiftInput model, string key, CancellationToken ct);
+    Task<ResponseMessage> CreateDayCloseAsync(Guid storeId, Operations.DayCloseInput model, string key, CancellationToken ct);
+    Task<ResponseMessage> DayClosesAsync(Guid storeId, Pagination page, CancellationToken ct);
+    Task<ResponseMessage> ReceiptSettingsAsync(Guid storeId, CancellationToken ct);
+    Task<ResponseMessage> SaveReceiptSettingsAsync(Guid storeId, Operations.ReceiptSettingsInput model, string key, CancellationToken ct);
+    Task<ResponseMessage> ReceiptAsync(Guid saleId, CancellationToken ct);
 }

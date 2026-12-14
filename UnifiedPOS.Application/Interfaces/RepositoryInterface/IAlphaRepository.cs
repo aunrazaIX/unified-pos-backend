@@ -3,6 +3,7 @@ using UnifiedPOS.Application.Common;
 using UnifiedPOS.Domain.Entities;
 using static UnifiedPOS.Application.DTOs.AlphaDTO;
 using static UnifiedPOS.Application.DTOs.DiscountDTO;
+using static UnifiedPOS.Application.DTOs.OperationsDTO;
 
 namespace UnifiedPOS.Application.Interfaces.RepositoryInterface;
 
@@ -22,6 +23,10 @@ public interface IAlphaRepository
     void Add<T>(T entity) where T : Entity;
     void Remove<T>(T entity) where T : Entity;
     Task<CheckoutDraft?> FindDraftAsync(Guid id, CancellationToken ct);
+    Task<List<TResult>> ListAsync<T, TResult>(Expression<Func<T, bool>> filter, Expression<Func<T, TResult>> select, int take, CancellationToken ct) where T : Entity;
+    Task<List<ShiftSales>> ShiftSalesAsync(Guid[] shiftIds, CancellationToken ct);
+    Task<List<CurrencyTotals>> CompletedTotalsAsync(Expression<Func<CheckoutDraft, bool>> filter, CancellationToken ct);
+    Task<DataListResponse<StoreDayClose>> DayClosesAsync(Guid storeId, Pagination page, CancellationToken ct);
     Task<DataListResponse<DraftView>> DraftsAsync(Expression<Func<CheckoutDraft, bool>> filter, Pagination page, CancellationToken ct);
     Task<List<ActivityView>> ActivityAsync(Expression<Func<CheckoutDraft, bool>> filter, CancellationToken ct);
     Task<List<User>> RegisterCashiersAsync(Guid storeId, Guid registerId, Guid[] ids, CancellationToken ct);

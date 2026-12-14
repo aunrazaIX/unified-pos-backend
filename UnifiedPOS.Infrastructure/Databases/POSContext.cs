@@ -149,6 +149,7 @@ namespace UnifiedPOS.Infrastructure.Databases
             modelBuilder.Entity<DayClose>().HasOne<Location>().WithMany().HasForeignKey(x => x.LocationId);
             modelBuilder.Entity<DayClose>().HasIndex(x => new { x.LocationId, x.BusinessDate }).IsUnique();
             ConfigureDiscounts(modelBuilder);
+            ConfigureOperations(modelBuilder);
             foreach (var fk in modelBuilder.Model.GetEntityTypes().SelectMany(e => e.GetForeignKeys()))
                 fk.DeleteBehavior = DeleteBehavior.Restrict;
             modelBuilder.Entity<CheckoutDraft>().HasMany(x => x.Lines).WithOne().HasForeignKey(x => x.CheckoutDraftId).OnDelete(DeleteBehavior.Cascade);
@@ -165,6 +166,11 @@ namespace UnifiedPOS.Infrastructure.Databases
             foreach (var entry in ChangeTracker.Entries<CheckoutDraft>().Where(e => e.State is EntityState.Modified or EntityState.Deleted))
                 if (entry.OriginalValues.GetValue<DateTime?>(nameof(CheckoutDraft.CompletedOn)).HasValue)
                     throw new InvalidOperationException("Completed local sales are immutable.");
+            foreach (var entry in ChangeTracker.Entries<CashShift>().Where(e => e.State is EntityState.Modified or EntityState.Deleted))
+                if (entry.State == EntityState.Deleted || entry.OriginalValues.GetValue<DateTime?>(nameof(CashShift.ClosedOn)).HasValue)
+                    throw new InvalidOperationException("Closed cash shifts are immutable.");
+            if (ChangeTracker.Entries<Entity>().Any(e => e.State == EntityState.Deleted && e.Entity is CashMovement or StoreDayClose or StoreDayCloseTotal))
+                throw new InvalidOperationException("Cash movements and day closes are immutable.");
             foreach (var entry in ChangeTracker.Entries<CheckoutTender>().Where(e => e.State is EntityState.Added or EntityState.Deleted))
             {
                 // Tenders are written only alongside the completion that records them, and never removed.
@@ -185,7 +191,7 @@ namespace UnifiedPOS.Infrastructure.Databases
             }
             foreach (var entry in ChangeTracker.Entries<Entity>().Where(e => e.State == EntityState.Modified))
             {
-                if (entry.Entity is CheckoutTender or CheckoutQuote or AuditEvent or OutboxMessage or Operation or Payment or Refund or RefundLine or DayClose)
+                if (entry.Entity is CashMovement or StoreDayClose or StoreDayCloseTotal or CheckoutTender or CheckoutQuote or AuditEvent or OutboxMessage or Operation or Payment or Refund or RefundLine or DayClose)
                     throw new InvalidOperationException("Immutable records cannot be modified.");
                 entry.Entity.ModifiedOn = DateTime.UtcNow;
             }

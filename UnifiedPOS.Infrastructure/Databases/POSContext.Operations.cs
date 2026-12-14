@@ -1,0 +1,63 @@
+using Microsoft.EntityFrameworkCore;
+using UnifiedPOS.Domain.Entities;
+
+namespace UnifiedPOS.Infrastructure.Databases;
+
+public partial class POSContext
+{
+    private const string MaximumMinor = "10000000000";
+
+    private static void ConfigureOperations(ModelBuilder modelBuilder)
+    {
+        var shift = modelBuilder.Entity<CashShift>();
+        shift.HasOne<Location>().WithMany().HasForeignKey(x => new { x.StoreId, x.OrganizationId }).HasPrincipalKey(x => new { x.Id, x.OrganizationId });
+        shift.HasOne<Register>().WithMany().HasForeignKey(x => new { x.RegisterId, x.StoreId }).HasPrincipalKey(x => new { x.Id, x.LocationId });
+        shift.HasOne<User>().WithMany().HasForeignKey(x => x.OpenedBy);
+        // At most one open drawer per register; the filtered index is the race-safe guard.
+        shift.HasIndex(x => x.RegisterId).IsUnique().HasFilter("[ClosedOn] IS NULL").HasDatabaseName("IX_CashShift_OpenRegister");
+        shift.HasIndex(x => new { x.StoreId, x.CreatedOn });
+        shift.Property(x => x.Currency).HasMaxLength(3);
+        shift.Property(x => x.OpenedByName).HasMaxLength(100);
+        shift.Property(x => x.ClosedByName).HasMaxLength(100);
+        shift.Property(x => x.CloseNote).HasMaxLength(500);
+        shift.Property(x => x.Revision).IsConcurrencyToken();
+        shift.ToTable("CashShift", t => t.HasCheckConstraint("CK_CashShift_Values",
+            $"[Revision] > 0 AND [OpeningFloatCents] BETWEEN 0 AND {MaximumMinor} AND [PayInsCents] >= 0 AND [PayOutsCents] >= 0 AND [DropsCents] >= 0 AND " +
+            "(([ClosedOn] IS NULL AND [ClosedBy] IS NULL AND [CountedCashCents] IS NULL AND [ExpectedCashCents] IS NULL AND [VarianceCents] IS NULL) OR " +
+            "([ClosedOn] IS NOT NULL AND [ClosedBy] IS NOT NULL AND [CountedCashCents] >= 0 AND [ExpectedCashCents] IS NOT NULL AND [VarianceCents] = [CountedCashCents] - [ExpectedCashCents]))"));
+
+        var movement = modelBuilder.Entity<CashMovement>();
+        movement.HasOne<CashShift>().WithMany().HasForeignKey(x => x.ShiftId);
+        movement.HasIndex(x => new { x.ShiftId, x.CreatedOn });
+        movement.Property(x => x.Type).HasMaxLength(16);
+        movement.Property(x => x.Reason).HasMaxLength(200);
+        movement.Property(x => x.ActorName).HasMaxLength(100);
+        movement.ToTable("CashMovement", t => t.HasCheckConstraint("CK_CashMovement_Values",
+            $"[Type] IN ('pay-in','pay-out','drop') AND [AmountCents] BETWEEN 1 AND {MaximumMinor} AND LEN([Reason]) > 0"));
+
+        var dayClose = modelBuilder.Entity<StoreDayClose>();
+        dayClose.HasOne<Location>().WithMany().HasForeignKey(x => new { x.StoreId, x.OrganizationId }).HasPrincipalKey(x => new { x.Id, x.OrganizationId });
+        dayClose.HasIndex(x => new { x.StoreId, x.BusinessDate }).IsUnique();
+        dayClose.HasMany(x => x.Totals).WithOne().HasForeignKey(x => x.DayCloseId);
+        dayClose.Property(x => x.TimeZoneId).HasMaxLength(100);
+        dayClose.Property(x => x.ClosedByName).HasMaxLength(100);
+        dayClose.Property(x => x.Note).HasMaxLength(500);
+        var dayTotal = modelBuilder.Entity<StoreDayCloseTotal>();
+        dayTotal.HasIndex(x => new { x.DayCloseId, x.Currency }).IsUnique();
+        dayTotal.Property(x => x.Currency).HasMaxLength(3);
+        dayTotal.ToTable("StoreDayCloseTotal", t => t.HasCheckConstraint("CK_StoreDayCloseTotal_Values",
+            "[SalesCount] >= 0 AND [TotalCents] >= 0 AND [TaxCents] >= 0 AND [CashCents] >= 0 AND [CardCents] >= 0"));
+
+        var counter = modelBuilder.Entity<StoreReceiptCounter>();
+        counter.HasOne<Location>().WithMany().HasForeignKey(x => x.StoreId);
+        counter.HasIndex(x => x.StoreId).IsUnique();
+        counter.ToTable("StoreReceiptCounter", t => t.HasCheckConstraint("CK_StoreReceiptCounter_Values", "[LastNumber] >= 0"));
+
+        modelBuilder.Entity<CheckoutDraft>().HasOne<CashShift>().WithMany().HasForeignKey(x => x.ShiftId);
+        modelBuilder.Entity<CheckoutDraft>().HasIndex(x => x.ShiftId);
+        modelBuilder.Entity<CheckoutDraft>().HasIndex(x => new { x.StoreId, x.ReceiptNumber }).IsUnique().HasFilter("[ReceiptNumber] IS NOT NULL");
+        modelBuilder.Entity<CheckoutDraft>().HasIndex(x => new { x.OrganizationId, x.CompletedOn });
+        modelBuilder.Entity<Location>().Property(x => x.ReceiptFooter).HasMaxLength(500);
+        modelBuilder.Entity<Location>().Property(x => x.ShowTaxBreakdown).HasDefaultValue(true);
+    }
+}

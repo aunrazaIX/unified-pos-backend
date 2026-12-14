@@ -16,6 +16,9 @@ namespace UnifiedPOS.Domain.Entities
         public string Address { get; set; } = "";
         public string TimeZoneId { get; set; } = "UTC";
         public string ReceiptHeader { get; set; } = "";
+        public string ReceiptFooter { get; set; } = "";
+        public bool ShowTaxBreakdown { get; set; } = true;
+        public long ReceiptSettingsRevision { get; set; }
         public string Hours { get; set; } = "";
         public bool TaxEnabled { get; set; }
         public int TaxRateBasisPoints { get; set; }

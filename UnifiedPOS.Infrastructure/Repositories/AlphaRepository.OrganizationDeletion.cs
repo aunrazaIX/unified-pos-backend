@@ -29,6 +29,13 @@ public sealed partial class AlphaRepository
         await context.Set<CheckoutDraftLine>().Where(x => drafts.Contains(x.CheckoutDraftId)).ExecuteDeleteAsync(ct);
         await context.Set<CheckoutTender>().Where(x => drafts.Contains(x.CheckoutDraftId)).ExecuteDeleteAsync(ct);
         await context.Set<CheckoutDraft>().Where(x => x.OrganizationId == organizationId).ExecuteDeleteAsync(ct);
+        await context.Set<CashMovement>().Where(x => x.OrganizationId == organizationId).ExecuteDeleteAsync(ct);
+        await context.Set<CashShift>().Where(x => x.OrganizationId == organizationId).ExecuteDeleteAsync(ct);
+        var dayCloses = context.Set<StoreDayClose>().Where(x => x.OrganizationId == organizationId).Select(x => x.Id);
+        await context.Set<StoreDayCloseTotal>().Where(x => dayCloses.Contains(x.DayCloseId)).ExecuteDeleteAsync(ct);
+        await context.Set<StoreDayClose>().Where(x => x.OrganizationId == organizationId).ExecuteDeleteAsync(ct);
+        await context.Set<StoreReceiptCounter>().Where(x => stores.Contains(x.StoreId)).ExecuteDeleteAsync(ct);
+        await context.Set<StoreProductPrice>().Where(x => x.OrganizationId == organizationId).ExecuteDeleteAsync(ct);
         await context.Set<RefundLine>().Where(x => refunds.Contains(x.RefundId)).ExecuteDeleteAsync(ct);
         await context.Set<Refund>().Where(x => sales.Contains(x.SaleId)).ExecuteDeleteAsync(ct);
         await context.Set<Payment>().Where(x => sales.Contains(x.SaleId)).ExecuteDeleteAsync(ct);

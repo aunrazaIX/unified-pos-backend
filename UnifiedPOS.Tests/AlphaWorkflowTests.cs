@@ -374,10 +374,14 @@ public partial class AlphaWorkflowTests
     {
         using var f = await Fixture.Create(); var manager = await f.AddActor(UserRole.Manager); var service = f.For(manager.User, manager.Session);
         await service.SelectStoreAsync(new() { StoreId = f.Store.Id }, Key(), default);
-        await service.DeleteRecordAsync("user", f.Actor.Id, Key(), default);
-        Assert.False(await f.Context.Set<User>().AnyAsync(x => x.Id == f.Actor.Id));
-        Assert.False(await f.Context.Set<Session>().AnyAsync(x => x.UserId == f.Actor.Id));
-        Assert.False(await f.Context.Set<UserRegister>().AnyAsync(x => x.UserId == f.Actor.Id));
+        // The fixture cashier opened the drawer, which is business history; use a cashier with none.
+        var unused = await f.AddActor(UserRole.Cashier);
+        f.Context.Add(new UserRegister { UserId = unused.User.Id, RegisterId = f.Register.Id }); await f.Context.SaveChangesAsync(); f.Context.ChangeTracker.Clear();
+        await service.DeleteRecordAsync("user", unused.User.Id, Key(), default);
+        Assert.False(await f.Context.Set<User>().AnyAsync(x => x.Id == unused.User.Id));
+        Assert.False(await f.Context.Set<Session>().AnyAsync(x => x.UserId == unused.User.Id));
+        Assert.False(await f.Context.Set<UserRegister>().AnyAsync(x => x.UserId == unused.User.Id));
+        await AssertStatus(409, () => service.DeleteRecordAsync("user", f.Actor.Id, Key(), default));
     }
 
     [Fact]
@@ -484,6 +488,8 @@ public partial class AlphaWorkflowTests
             f.Actor.Locations.Add(new() { UserId = f.Actor.Id, LocationId = f.Store.Id });
             f.Actor.Registers.Add(new() { UserId = f.Actor.Id, RegisterId = f.Register.Id });
             f.Context.AddRange(org, category, f.Actor, f.Store, f.Register, f.Product, f.Session);
+            // Completion requires an open drawer on the register, as a cashier would have at the till.
+            f.Context.Add(new CashShift { OrganizationId = org.Id, StoreId = f.Store.Id, RegisterId = f.Register.Id, Currency = org.Currency, OpenedBy = f.Actor.Id, OpenedByName = "cashier" });
             await f.Context.SaveChangesAsync(); f.Context.ChangeTracker.Clear();
             return f;
         }
