@@ -1,5 +1,7 @@
 # Organization discount configuration — configuration only
 
+> **Superseded in part (2026-12-15).** There is now an `active` lifecycle state, and active discounts in the executable subset are applied at quote/save/complete. See "Discounts at checkout" in ALPHA_API.md. `configured` still never executes. The rest of this document still applies to configuration shape and validation.
+
 Contract date: 2026-12-04 (Asia/Karachi). This is the backend contract for the
 frontend's unsaved preview, not acceptance of its exported JSON as a request.
 No configuration, lifecycle state or policy in this phase applies a discount.

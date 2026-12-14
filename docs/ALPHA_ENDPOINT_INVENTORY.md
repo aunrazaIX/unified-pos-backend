@@ -185,7 +185,7 @@ frontend mapping: [ALPHA_DISCOUNTS.md](ALPHA_DISCOUNTS.md).
 | POST `/discounts` | Create typed Draft configuration | Future platform management | Typed validator; tenant references; serializable unit of work; idempotency/audit/version | Keep — configuration only |
 | GET `/discounts/{id}` | Current configuration, revision, readiness/blockers | Future platform management | Config JSON typed DTO + reference catalog + independent policy | Keep — configuration only |
 | PUT `/discounts/{id}` | Full revision-controlled replacement | Future platform management | Concurrency tokens; coupon uniqueness; FK reconciliation; immutable snapshot | Keep — configuration only |
-| POST `/discounts/{id}/lifecycle` | Explicit Draft/Configured/Paused/Archived transition | Future platform management | Revision/lifecycle guards; current references; audit/version | Keep — never enables execution |
+| POST `/discounts/{id}/lifecycle` | Explicit Draft/Configured/Active/Paused/Archived transition | Platform management | Revision/lifecycle guards; executable-subset check for Active; audit/version | Keep — only Active executes (2026-12-15) |
 | GET `/discounts/{id}/versions` | Paginated immutable history | Future platform inspection | DiscountConfigurationVersion, descending revision | Keep — historical configuration |
 | GET `/discount-product-exclusions` | Independent global exclusion policy | Future platform management | DiscountExclusionPolicy; absent revision 0 | Keep — policy metadata only |
 | PUT `/discount-product-exclusions` | Independent revision-controlled policy replacement | Future platform management | Own-organization Product references; policy version/audit/idempotency | Keep — not part of individual saves |
@@ -204,3 +204,38 @@ Current read-only compatibility comparison sees 28 frontend allowlist patterns,
 GET is now frontend-allowlisted). None are missing; the three dedicated auth
 calls remain. The new discount management routes still need frontend adoption.
 No frontend source or acceptance script was modified or executed by this feature.
+
+## General-retail operations additions (2026-12-15)
+
+All routes are under `/api/v1/alpha`. See ALPHA_API.md for role matrices, errors and examples.
+
+| Method/path | Purpose | Callers | Dependencies | Action |
+|---|---|---|---|---|
+| POST `/registers/{id}/shifts` | Open cash drawer | POS cashier | CashShift; one open per register | Keep |
+| GET `/registers/{id}/shifts/current` | Current shift with live expected cash | POS | CashShift, tenders, movements | Keep |
+| GET `/stores/{id}/shifts` | Shift history | Back office | CashShift | Keep |
+| GET `/shifts/{id}` | Shift detail | POS, back office | CashShift | Keep |
+| GET/POST `/shifts/{id}/cash-movements` | Pay-in, pay-out, drop | POS, manager | CashMovement (immutable) | Keep |
+| POST `/shifts/{id}/close` | Count and variance snapshot | POS, manager | CashShift | Keep |
+| GET/POST `/stores/{id}/day-closes` | Z report per business day | Manager, owner | StoreDayClose, StoreDayCloseTotal | Keep |
+| GET/PUT `/stores/{id}/receipt-settings` | Receipt header/footer/tax toggle | Back office | Location | Keep |
+| GET `/sales/{id}/receipt` | Structured receipt | POS | CheckoutDraft, StoreReceiptCounter | Keep |
+| GET `/stores/{id}/stock` | Stock directory | POS, back office | StoreStock left join Product | Keep |
+| POST `/stores/{id}/stock/adjustments` | Audited adjustment | Manager | StockMovement | Keep |
+| PUT `/stores/{id}/stock/{productId}/reorder-level` | Low-stock threshold | Manager | StoreStock | Keep |
+| GET `/stores/{id}/stock/movements` | Movement history | Manager | StockMovement | Keep |
+| GET `/organizations/{id}/catalog/summary` | Catalog page counts | Back office | Product, StoreStock | Keep |
+| POST `/registers/{id}/heartbeat` | Register online status | POS | Register.LastSeenAt | Keep (no idempotency key) |
+| PUT `/stores/{id}/registers/{registerId}/devices` | Device labels | Back office | Register | Keep |
+| GET `/organizations/{id}/reports/sales` (+ `/export` CSV) | Sales per currency | Owner, manager, platform | Completed drafts, tenders | Keep |
+| GET `/organizations/{id}/reports/top-products` | Top products per currency | Owner, manager, platform | Draft lines | Keep |
+| GET `/stores/{id}/summary` | Store dashboard | Owner, manager, platform | Several counts | Keep |
+| GET `/platform/summary` | Cross-organization dashboard | Platform | Organizations, stores, sales | Keep |
+| GET/POST `/organizations/{id}/customers` | Customer directory and create | POS, back office | Customer | Keep |
+| GET/PUT/DELETE `/customers/{id}` | Customer detail, edit, soft delete | POS, back office | Customer | Keep |
+| GET `/organizations/{id}/products/duplicates` | Duplicate check shared with product creation | Catalog UI | Product | Keep |
+| GET/PUT `/organizations/{id}/discount-settings` | Cashier manual-discount limit | Owner/Admin | Organization | Keep |
+| POST `/drafts/{draftId}/discount-approvals` | Manager approval for a manual discount | Manager | DiscountApproval | Keep |
+| GET `/organizations/{id}/audit-events` | Audit feed | Owner/Admin, manager, platform | AuditEvent, User | Keep |
+
+The discount lifecycle now accepts `active`, the only state that executes at checkout. Quote and draft bodies accept `customerId`, `couponCode`, `discountId` and `manualDiscount`. The Thrive catalog sync job and sync-runs routes are **not implemented**: there is no integration contract or credentials (see ALPHA_API.md).

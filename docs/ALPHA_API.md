@@ -996,3 +996,182 @@ The server computes the change. The recorded cash/card split replaces `plannedCa
 
 Additive migration `20261214204107_AlphaTenderRecording`; the idempotent script is `Databases/Migrations/AlphaTenderRecording.sql`. It adds `CheckoutDraft.PaymentStatus` (default `not-processed`) and `ChangeDueCents` (default 0), and the `CheckoutTender` table with check constraints and a restrictive foreign key. Existing completed sales keep `not-processed` with no tenders, which is accurate. The organization purge also removes tenders.
 
+
+## Cash shifts, cash movements and day close (2026-12-15)
+
+Each register has a cash drawer. A shift opens with a float, records pay-ins, pay-outs and drops, and closes with a counted amount; the server snapshots expected cash and variance. Completing a sale requires an open shift on the register (409 otherwise). Closed shifts, cash movements and day closes are immutable at the persistence layer.
+
+| Route | PlatformAdmin | Owner/Admin | Manager (selected store) | Cashier (assigned register) |
+|---|---|---|---|---|
+| POST `/registers/{id}/shifts` `{openingFloatCents}` | 403 | 403 | 403 | ✓ |
+| GET `/registers/{id}/shifts/current` | read | ✓ | ✓ | ✓ |
+| GET `/stores/{id}/shifts?status=open\|closed&registerId=` | read | ✓ | ✓ | own registers |
+| GET `/shifts/{id}`, GET `/shifts/{id}/cash-movements` | read | ✓ | ✓ | own registers |
+| POST `/shifts/{id}/cash-movements` | 403 | 403 | ✓ | ✓ |
+| POST `/shifts/{id}/close` `{expectedRevision, countedCashCents, note}` | 403 | ✓ | ✓ | ✓ |
+| POST `/stores/{id}/day-closes` `{businessDate, note}` | 403 | ✓ | ✓ | 403 |
+| GET `/stores/{id}/day-closes` | read | ✓ | ✓ | 403 |
+
+```json
+POST /shifts/{id}/cash-movements  {"expectedRevision":1,"type":"pay-out","amountCents":2000,"reason":"Milk for staff room"}
+→ {"id":"…","shiftId":"…","type":"pay-out","amountCents":2000,"reason":"Milk for staff room","actorId":"…","actorName":"Sam","createdAt":"…"}
+
+POST /shifts/{id}/close  {"expectedRevision":2,"countedCashCents":11800,"note":""}
+→ {"status":"closed","openingFloatCents":10000,"cashSalesCents":4000,"payInsCents":0,"payOutsCents":2000,"dropsCents":0,
+   "expectedCashCents":12000,"countedCashCents":11800,"varianceCents":-200,"revision":3,…}
+```
+
+Expected cash = opening float + cash tenders + pay-ins − pay-outs − drops. Pay-outs and drops can't exceed expected cash. Only one shift can be open per register. Shift currency is the organization currency, and only sales in that currency count towards drawer cash.
+
+The day close (Z report) uses the store's time zone business day, `[local midnight, next local midnight)`. It requires every shift that opened in the window to be closed, allows only one close per store and day, and sums totals per currency. Once a day is closed, completing a sale whose business day is that date returns 409.
+
+Errors: 400 (amounts, types, reasons, date), 401, 403 (persona/scope), 404, 409 (shift already open, no open shift at completion, stale revision, open shifts at day close, day already closed, insufficient cash).
+
+## Structured receipts (2026-12-15)
+
+| Route | PlatformAdmin | Owner/Admin | Manager | Cashier |
+|---|---|---|---|---|
+| GET `/stores/{id}/receipt-settings` | ✓ | ✓ | selected store | 403 |
+| PUT `/stores/{id}/receipt-settings` `{expectedRevision, header, footer, showTaxBreakdown}` | ✓ (store configuration, not financial) | ✓ | selected store | 403 |
+| GET `/sales/{id}/receipt` | read | ✓ | selected store | own sale |
+
+```json
+{"saleId":"…","receiptNumber":42,"store":{"id":"…","name":"Main St","address":"…","header":"Thanks!","footer":"Returns within 30 days"},
+ "completedAt":"…","timeZoneId":"America/Toronto","cashierName":"Sam","registerName":"Till 1","currency":"CAD",
+ "lines":[{"productId":"…","name":"Coffee","sku":"COF","quantity":2,"unitPriceCents":125,"lineTotalCents":250,"priceSource":"catalog"}],
+ "subtotalCents":225,"taxAmountCents":null,"taxEnabled":false,"taxRateBasisPoints":0,"taxMode":"Exclusive","totalCents":225,
+ "tenders":[{"method":"cash","amountCents":225,"cashReceivedCents":300,"changeCents":75}],"changeDueCents":75,
+ "paymentStatus":"recorded-externally","notice":"…not a fiscal receipt…","customerName":"Ana Ruiz",
+ "discountCents":25,"discounts":[{"discountId":"…","discountRevision":3,"name":"Autumn 10%","source":"automatic","amountCents":25,"reason":null}]}
+```
+
+Receipt numbers are allocated per store at completion, are gapless within a store, and never reused. If `showTaxBreakdown` is false, `taxAmountCents` is null. A receipt for an uncompleted draft returns 409. Receipts never claim fiscal or gateway status.
+
+## Stock, catalog summary and register devices (2026-12-15)
+
+| Route | PlatformAdmin | Owner/Admin | Manager | Cashier |
+|---|---|---|---|---|
+| GET `/stores/{id}/stock?lowStockOnly=&searchString=` | read | ✓ | selected store | own store |
+| POST `/stores/{id}/stock/adjustments` `{productId, quantityDelta, reason, note}` | 403 | ✓ | selected store | 403 |
+| PUT `/stores/{id}/stock/{productId}/reorder-level` `{reorderLevel}` | 403 | ✓ | selected store | 403 |
+| GET `/stores/{id}/stock/movements?productId=` | read | ✓ | selected store | 403 |
+| GET `/organizations/{id}/catalog/summary?storeId=` | read | ✓ | selected store | 403 |
+| POST `/registers/{id}/heartbeat` (no Idempotency-Key) | 403 | 403 | 403 | assigned register |
+| PUT `/stores/{id}/registers/{registerId}/devices` `{receiptPrinter, scanner, cardTerminalLabel}` | 403 | ✓ | selected store | 403 |
+
+Stock `status` is `untracked` (no stock row), `in-stock`, `low` (on hand ≤ reorder level) or `out-of-stock`. `reason` is `received`, `damaged`, `count` or `other`. An adjustment can't take on-hand below zero (409). Completing a sale decrements stock with reason `sale`, which may go negative because a sale already made can't be refused. Every movement is immutable and audited.
+
+A register is `online` if its heartbeat is within 2 minutes; the server writes `lastSeenAt` at most every 15 seconds. Device fields are descriptive labels only, with no pairing, credentials or payment.
+
+## Reporting and dashboards (2026-12-15)
+
+| Route | PlatformAdmin | Owner/Admin | Manager | Cashier |
+|---|---|---|---|---|
+| GET `/organizations/{id}/reports/sales?from&to&groupBy&storeId&registerId&cashierId` | read | ✓ | pinned to selected store | 403 |
+| GET `/organizations/{id}/reports/sales/export` (text/csv) | read | ✓ | pinned | 403 |
+| GET `/organizations/{id}/reports/top-products?from&to&limit` | read | ✓ | pinned | 403 |
+| GET `/stores/{id}/summary` | read | ✓ | selected store | 403 |
+| GET `/platform/summary` | ✓ only | 403 | 403 | 403 |
+
+`from` is inclusive and `to` exclusive, covering at most 366 days. `groupBy` is `day|hour` (UTC buckets), `store`, `register`, `cashier` or `category`. Rows and totals are always per currency, with no cross-currency sums. A sales row has the shape `{key,label,currency,transactionCount,totalCents,subtotalCents,taxCents,cashCents,cardCents,averageBasketCents}`. CSV cells are protected against formula injection.
+
+## Customers (2026-12-15)
+
+| Route | PlatformAdmin | Owner/Admin | Manager | Cashier |
+|---|---|---|---|---|
+| GET `/organizations/{id}/customers?searchString=` (name or phone) | read | ✓ | selected store's organization | assigned register |
+| POST `/organizations/{id}/customers` | 403 | ✓ | ✓ | ✓ |
+| GET `/customers/{id}` | read | ✓ | ✓ | ✓ |
+| PUT `/customers/{id}` `{expectedRevision, name, phone, email, notes}` | 403 | ✓ | ✓ | 403 |
+| DELETE `/customers/{id}` body `{expectedRevision}` (soft delete) | 403 | ✓ | ✓ | 403 |
+
+```json
+POST /organizations/{org}/customers  {"name":"Ana Ruiz","phone":"+1 555-0100","email":"Ana@Example.com","notes":""}
+→ {"id":"…","organizationId":"…","name":"Ana Ruiz","phone":"+1 555-0100","email":"ana@example.com","notes":"","revision":1,"createdAt":"…","updatedAt":"…"}
+```
+
+- `name` is 1–160 characters. `phone` matches `^\+?[0-9][0-9 ()-]{4,19}$` and is unique among the organization's non-deleted customers (409). `email` is validated and lowercased. `notes` is at most 1000 characters.
+- A deleted customer is hidden and returns 404, and the phone number becomes reusable.
+- Audit events record IDs only, never personal data.
+- Quotes and drafts accept an optional `customerId` (400 if it isn't an active customer of the organization). The draft snapshots `customerName`, so completed sales and receipts keep the name after the customer is edited or deleted.
+
+## Discounts at checkout (2026-12-15)
+
+A discount configuration now has an `active` lifecycle state. Only `active` discounts execute. `configured` remains a reviewed state that never executes. Editing a discount returns it to `draft`.
+
+- **Who can activate:** activation is `POST /discounts/{id}/lifecycle {"state":"active"}`, from `configured` or `paused`, by PlatformAdmin (the existing discount-management persona).
+- **What can be activated:** `percentage`, `fixed-item`, `fixed-cart`, `special-price` and `threshold`, with method `automatic`, `coupon` or `manual`, audience `everyone`, combination `exclusive` or `best`, channel `both` or `pos`, and no `reward` target or total/per-customer usage limits. Anything else returns 409 listing the blockers.
+- **Readiness:** `readiness.executable` is true only when the discount is active, and `blockers` includes `not-active` otherwise.
+
+Rules honoured at checkout:
+- qualifying targets and their exclusions;
+- global product exclusions;
+- store list, channel, start and end time, and weekdays and daily window in the discount's time zone;
+- minimum spend and minimum quantity (`excludedItemsCountForMinimum`);
+- maximum saving;
+- applications per sale (highest-priced units first);
+- currency, which must equal the sale currency.
+
+One configured discount applies per sale. An explicit `couponCode` (case-insensitive) or `discountId` (manual method) takes precedence, and an explicit choice that doesn't apply returns 400. Otherwise the best automatic saving applies, with ties broken by higher `combination.priority`.
+
+**Manual cashier discount.** `manualDiscount: {amountCents | basisPoints, reason, approvalId?}` on quote and save, for Cashier only.
+- It applies after the configured discount and can't exceed the remaining amount.
+- If its share of the gross is above the organization's `cashierManualDiscountLimitBasisPoints` (default 0, so every manual discount needs approval), it requires `approvalId` (403 without it).
+
+| Route | PlatformAdmin | Owner/Admin | Manager | Cashier |
+|---|---|---|---|---|
+| GET `/organizations/{id}/discount-settings` | read | ✓ | 403 | 403 |
+| PUT `/organizations/{id}/discount-settings` `{cashierManualDiscountLimitBasisPoints, expectedRevision}` | 403 | ✓ | 403 | 403 |
+| POST `/drafts/{draftId}/discount-approvals` `{registerId, maxBasisPoints, reason}` | 403 | ✓ | selected store | 403 |
+
+An approval is bound to one draft and one register, is valid for 15 minutes, and is consumed when the sale completes.
+
+```json
+POST /drafts/{id}/quote {"registerId":"…","currency":"PKR","expectedRevision":0,"lines":[{"productId":"…","quantity":2}],
+  "couponCode":"save10","manualDiscount":{"amountCents":25,"reason":"Damaged box","approvalId":"…"}}
+→ {…,"subtotalCents":125,"totalCents":125,"discountCents":125,
+   "discounts":[{"discountId":"…","discountRevision":3,"name":"Save 10","source":"coupon","amountCents":100,"reason":null},
+                {"discountId":null,"discountRevision":null,"name":"Manual discount","source":"cashier","amountCents":25,"reason":"Damaged box"}]}
+```
+
+- **Tax.** Discounts reduce the taxable amount before tax is calculated.
+- **Quote required.** Any discount requires a current quote to save (409 otherwise), and the quote fingerprint covers the applied discounts.
+- **Persistence.** `DraftView` and `ReceiptView` gain `discountCents` and `discounts[]`. Applied discounts are stored as `CheckoutDraftDiscount` snapshots, which are immutable once the sale completes.
+- **Re-checks at completion.** If an applied discount is no longer active at the same revision, or an approval has expired, completion returns 409 and asks for a new quote.
+
+Errors: 400 (unknown or inapplicable coupon or discount, coupon and discountId together, invalid manual amount or reason, foreign approval), 401, 403 (above the limit without approval or beyond the approved limit, wrong persona), 404, 409 (missing quote, stale fingerprint, discount changed or ended, approval expired or used, stale settings revision).
+
+## Product duplicate check (2026-12-15)
+
+GET `/organizations/{id}/products/duplicates?name=&sku=&barcode=` (at least one parameter) runs the same checks as product creation. Personas: PlatformAdmin read, Owner/Admin, Manager (selected store), Cashier (assigned register).
+
+```json
+{"exact":[{"id":"…","name":"Coffee","sku":"COF","barcode":null,"mergedIntoId":null}],"similar":[],"blocksCreate":true}
+```
+
+An exact SKU, barcode or normalized-name match makes `POST /products` return 409. Similar matches must be listed in `confirmedSimilarIds`.
+
+**Thrive sync is not implemented.** `POST /organizations/{org}/catalog/sync`, `GET …/catalog/sync-runs` and job-driven `syncStatus` transitions need a Thrive API contract, credentials and a client, and none of them exist in this repository. The project handover also excludes Thrive. No placeholder job was added. `syncStatus` keeps its current meaning until the integration is specified.
+
+## Organization audit events (2026-12-15)
+
+GET `/organizations/{id}/audit-events?from&to&storeId&actorId&entityId&action&currentPage&pageSize`, newest first.
+
+| PlatformAdmin | Owner/Admin | Manager | Cashier |
+|---|---|---|---|
+| read | whole organization | selected store's events only (another `storeId` returns 403) | 403 |
+
+```json
+{"items":[{"id":"…","action":"Alpha.Stock.Adjusted","entityId":"…","storeId":"…","actorId":"…","actorName":"Morgan","reason":"received","createdAt":"…"}],
+ "totalCount":1,"currentPage":1,"pageSize":20}
+```
+
+`action` is a dotted prefix (`^[A-Za-z][A-Za-z.]{0,99}$`, otherwise 400). `from` must be before `to`. Events carry identifiers and short reasons only. Credentials, tokens, operation payloads and customer personal data are never written to audit events, so nothing needs redacting at read time.
+
+## Migrations for the 2026-12-15 groups
+
+All are additive. Each has an idempotent script in `UnifiedPOS.Infrastructure/Databases/Migrations/`:
+- `AlphaShiftsAndReceipts`
+- `AlphaStockDevicesReporting`
+- `AlphaCustomers`: adds customer email, notes, revision and soft delete; draft `CustomerId` and `CustomerName`.
+- `AlphaCheckoutDiscounts`: adds `CheckoutDraftDiscount`, `DiscountApproval`, `CheckoutDraft.DiscountCents` and the organization manual-discount limit. It also recreates the discount state checks so they include `active`.
