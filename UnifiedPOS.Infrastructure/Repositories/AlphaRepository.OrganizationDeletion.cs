@@ -28,6 +28,7 @@ public sealed partial class AlphaRepository
         await context.Set<CheckoutQuote>().Where(x => users.Contains(x.CashierId) || registers.Contains(x.RegisterId) || drafts.Contains(x.DraftId)).ExecuteDeleteAsync(ct);
         await context.Set<CheckoutDraftLine>().Where(x => drafts.Contains(x.CheckoutDraftId)).ExecuteDeleteAsync(ct);
         await context.Set<CheckoutTender>().Where(x => drafts.Contains(x.CheckoutDraftId)).ExecuteDeleteAsync(ct);
+        await context.Set<StockMovement>().Where(x => x.OrganizationId == organizationId).ExecuteDeleteAsync(ct);
         await context.Set<CheckoutDraft>().Where(x => x.OrganizationId == organizationId).ExecuteDeleteAsync(ct);
         await context.Set<CashMovement>().Where(x => x.OrganizationId == organizationId).ExecuteDeleteAsync(ct);
         await context.Set<CashShift>().Where(x => x.OrganizationId == organizationId).ExecuteDeleteAsync(ct);

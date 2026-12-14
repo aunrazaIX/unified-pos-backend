@@ -3,6 +3,7 @@ using static UnifiedPOS.Application.DTOs.AlphaDTO;
 using static UnifiedPOS.Application.DTOs.OrganizationDTO;
 using Discount = UnifiedPOS.Application.DTOs.DiscountDTO;
 using Operations = UnifiedPOS.Application.DTOs.OperationsDTO;
+using Insights = UnifiedPOS.Application.DTOs.InsightsDTO;
 namespace UnifiedPOS.Application.Interfaces.ServiceInterface;
 
 public interface IAlphaService
@@ -62,4 +63,17 @@ public interface IAlphaService
     Task<ResponseMessage> ReceiptSettingsAsync(Guid storeId, CancellationToken ct);
     Task<ResponseMessage> SaveReceiptSettingsAsync(Guid storeId, Operations.ReceiptSettingsInput model, string key, CancellationToken ct);
     Task<ResponseMessage> ReceiptAsync(Guid saleId, CancellationToken ct);
+    Task<ResponseMessage> StockAsync(Guid storeId, Insights.StockQuery query, Pagination page, CancellationToken ct);
+    Task<ResponseMessage> AdjustStockAsync(Guid storeId, Insights.StockAdjustmentInput model, string key, CancellationToken ct);
+    Task<ResponseMessage> SetReorderLevelAsync(Guid storeId, Guid productId, Insights.ReorderLevelInput model, string key, CancellationToken ct);
+    Task<ResponseMessage> StockMovementsAsync(Guid storeId, Insights.StockMovementQuery query, Pagination page, CancellationToken ct);
+    Task<ResponseMessage> CatalogSummaryAsync(Guid organizationId, Guid? storeId, CancellationToken ct);
+    Task<ResponseMessage> HeartbeatAsync(Guid registerId, CancellationToken ct);
+    Task<ResponseMessage> SaveRegisterDevicesAsync(Guid storeId, Guid registerId, Insights.RegisterDevicesInput model, string key, CancellationToken ct);
+    Task<ResponseMessage> SalesReportAsync(Guid organizationId, Insights.ReportQuery query, CancellationToken ct);
+    Task<ResponseMessage> TopProductsAsync(Guid organizationId, Insights.ReportQuery query, CancellationToken ct);
+    Task<Insights.CsvFile> ExportSalesReportAsync(Guid organizationId, Insights.ReportQuery query, CancellationToken ct);
+    Task<Insights.CsvFile> ExportTopProductsAsync(Guid organizationId, Insights.ReportQuery query, CancellationToken ct);
+    Task<ResponseMessage> StoreSummaryAsync(Guid storeId, CancellationToken ct);
+    Task<ResponseMessage> PlatformSummaryAsync(Pagination page, CancellationToken ct);
 }

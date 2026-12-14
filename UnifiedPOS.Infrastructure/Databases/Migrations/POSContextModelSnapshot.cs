@@ -1027,6 +1027,14 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
                     b.Property<bool>("IsActive")
                         .HasColumnType("bit");
 
+                    b.Property<decimal?>("Latitude")
+                        .HasPrecision(9, 6)
+                        .HasColumnType("decimal(9,6)");
+
+                    b.Property<decimal?>("Longitude")
+                        .HasPrecision(9, 6)
+                        .HasColumnType("decimal(9,6)");
+
                     b.Property<DateTime>("ModifiedOn")
                         .HasColumnType("datetime2");
 
@@ -1111,6 +1119,8 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
                     b.ToTable("Location", null, t =>
                         {
                             t.HasCheckConstraint("CK_Location_AlphaTax", "[TaxRateBasisPoints] BETWEEN 0 AND 10000 AND [TaxMode] IN (0,1) AND [TaxConfigurationRevision] >= 0");
+
+                            t.HasCheckConstraint("CK_Location_Coordinates", "([Latitude] IS NULL AND [Longitude] IS NULL) OR ([Latitude] BETWEEN -90 AND 90 AND [Longitude] BETWEEN -180 AND 180)");
                         });
                 });
 
@@ -1491,11 +1501,19 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("CardTerminalLabel")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
                     b.Property<DateTime>("CreatedOn")
                         .HasColumnType("datetime2");
 
                     b.Property<bool>("IsActive")
                         .HasColumnType("bit");
+
+                    b.Property<DateTime?>("LastSeenAt")
+                        .HasColumnType("datetime2");
 
                     b.Property<Guid>("LocationId")
                         .HasColumnType("uniqueidentifier");
@@ -1504,6 +1522,16 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
                         .HasColumnType("datetime2");
 
                     b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("ReceiptPrinter")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("Scanner")
                         .IsRequired()
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
@@ -1802,6 +1830,72 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
                         .HasFilter("[ClosedOn] IS NULL");
 
                     b.ToTable("Shift");
+                });
+
+            modelBuilder.Entity("UnifiedPOS.Domain.Entities.StockMovement", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ActorId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedOn")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("DraftId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("ModifiedOn")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Note")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal>("QuantityDelta")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("decimal(19,4)");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<decimal>("ResultingOnHand")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("decimal(19,4)");
+
+                    b.Property<Guid>("StoreId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte[]>("Version")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DraftId");
+
+                    b.HasIndex("ProductId");
+
+                    b.HasIndex("StoreId", "OrganizationId");
+
+                    b.HasIndex("StoreId", "ProductId", "CreatedOn");
+
+                    b.ToTable("StockMovement", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_StockMovement_Values", "[QuantityDelta] <> 0 AND [Reason] IN ('received','damaged','count','other','sale') AND (([Reason] = 'sale' AND [DraftId] IS NOT NULL AND [QuantityDelta] < 0) OR ([Reason] <> 'sale' AND [DraftId] IS NULL))");
+                        });
                 });
 
             modelBuilder.Entity("UnifiedPOS.Domain.Entities.StoreDayClose", b =>
@@ -2111,6 +2205,9 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
                         .HasPrecision(19, 4)
                         .HasColumnType("decimal(19,4)");
 
+                    b.Property<int>("ReorderLevel")
+                        .HasColumnType("int");
+
                     b.Property<byte[]>("Version")
                         .IsConcurrencyToken()
                         .IsRequired()
@@ -2124,7 +2221,10 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
                     b.HasIndex("LocationId", "ProductId")
                         .IsUnique();
 
-                    b.ToTable("StoreStock");
+                    b.ToTable("StoreStock", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_StoreStock_ReorderLevel", "[ReorderLevel] BETWEEN 0 AND 1000000");
+                        });
                 });
 
             modelBuilder.Entity("UnifiedPOS.Domain.Entities.User", b =>
@@ -2637,6 +2737,27 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
                     b.HasOne("UnifiedPOS.Domain.Entities.Register", null)
                         .WithMany()
                         .HasForeignKey("RegisterId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("UnifiedPOS.Domain.Entities.StockMovement", b =>
+                {
+                    b.HasOne("UnifiedPOS.Domain.Entities.CheckoutDraft", null)
+                        .WithMany()
+                        .HasForeignKey("DraftId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("UnifiedPOS.Domain.Entities.Product", null)
+                        .WithMany()
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("UnifiedPOS.Domain.Entities.Location", null)
+                        .WithMany()
+                        .HasForeignKey("StoreId", "OrganizationId")
+                        .HasPrincipalKey("Id", "OrganizationId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

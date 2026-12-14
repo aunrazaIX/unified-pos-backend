@@ -4,6 +4,7 @@ using UnifiedPOS.Domain.Entities;
 using static UnifiedPOS.Application.DTOs.AlphaDTO;
 using static UnifiedPOS.Application.DTOs.DiscountDTO;
 using static UnifiedPOS.Application.DTOs.OperationsDTO;
+using static UnifiedPOS.Application.DTOs.InsightsDTO;
 
 namespace UnifiedPOS.Application.Interfaces.RepositoryInterface;
 
@@ -18,6 +19,7 @@ public interface IAlphaRepository
     Task<List<StoreLocationImage>> StoreImagesAsync(Guid storeId, CancellationToken ct);
     Task<DataListResponse<object>> InspectLegacyAsync(Guid organizationId, string kind, Guid? id, Pagination page, CancellationToken ct);
     Task<T?> FindAsync<T>(Expression<Func<T, bool>> filter, CancellationToken ct) where T : Entity;
+    Task<int> CountAsync<T>(Expression<Func<T, bool>> filter, CancellationToken ct) where T : Entity;
     Task<bool> AnyAsync<T>(Expression<Func<T, bool>> filter, CancellationToken ct) where T : Entity;
     Task<DataListResponse<TResult>> PageAsync<T, TResult>(Expression<Func<T, bool>> filter, Expression<Func<T, TResult>> select, Pagination page, CancellationToken ct) where T : Entity;
     void Add<T>(T entity) where T : Entity;
@@ -26,6 +28,13 @@ public interface IAlphaRepository
     Task<List<TResult>> ListAsync<T, TResult>(Expression<Func<T, bool>> filter, Expression<Func<T, TResult>> select, int take, CancellationToken ct) where T : Entity;
     Task<List<ShiftSales>> ShiftSalesAsync(Guid[] shiftIds, CancellationToken ct);
     Task<List<CurrencyTotals>> CompletedTotalsAsync(Expression<Func<CheckoutDraft, bool>> filter, CancellationToken ct);
+    Task<List<T>> TrackedListAsync<T>(Expression<Func<T, bool>> filter, CancellationToken ct) where T : Entity;
+    Task<DataListResponse<StockView>> StockAsync(Guid organizationId, Guid storeId, string? search, bool lowStockOnly, Pagination page, CancellationToken ct);
+    Task<StockCounts> StockCountsAsync(Guid organizationId, Guid? storeId, CancellationToken ct);
+    Task<List<SalesBucket>> SalesBucketsAsync(Expression<Func<CheckoutDraft, bool>> filter, string groupBy, CancellationToken ct);
+    Task<List<TopProductRow>> TopProductsAsync(Expression<Func<CheckoutDraft, bool>> filter, int limit, CancellationToken ct);
+    Task<Dictionary<Guid, string>> NamesAsync(string kind, Guid[] ids, CancellationToken ct);
+    Task<DataListResponse<PlatformOrganizationSummary>> PlatformSummaryAsync(Guid excludedOrganizationId, DateTime dayStartUtc, Pagination page, CancellationToken ct);
     Task<DataListResponse<StoreDayClose>> DayClosesAsync(Guid storeId, Pagination page, CancellationToken ct);
     Task<DataListResponse<DraftView>> DraftsAsync(Expression<Func<CheckoutDraft, bool>> filter, Pagination page, CancellationToken ct);
     Task<List<ActivityView>> ActivityAsync(Expression<Func<CheckoutDraft, bool>> filter, CancellationToken ct);

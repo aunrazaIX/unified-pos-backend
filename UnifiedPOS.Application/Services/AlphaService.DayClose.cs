@@ -100,6 +100,7 @@ public sealed partial class AlphaService
         var counter = await Repository.FindAsync<StoreReceiptCounter>(x => x.StoreId == store.Id, ct);
         if (counter == null) { counter = new StoreReceiptCounter { StoreId = store.Id }; Repository.Add(counter); }
         counter.LastNumber++;
+        await DecrementStockAsync(draft, ct);
         draft.ShiftId = shift.Id;
         draft.ReceiptNumber = counter.LastNumber;
     }

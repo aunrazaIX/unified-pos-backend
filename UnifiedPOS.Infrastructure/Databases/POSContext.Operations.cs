@@ -57,6 +57,24 @@ public partial class POSContext
         modelBuilder.Entity<CheckoutDraft>().HasIndex(x => x.ShiftId);
         modelBuilder.Entity<CheckoutDraft>().HasIndex(x => new { x.StoreId, x.ReceiptNumber }).IsUnique().HasFilter("[ReceiptNumber] IS NOT NULL");
         modelBuilder.Entity<CheckoutDraft>().HasIndex(x => new { x.OrganizationId, x.CompletedOn });
+        var stockMovement = modelBuilder.Entity<StockMovement>();
+        stockMovement.HasOne<Location>().WithMany().HasForeignKey(x => new { x.StoreId, x.OrganizationId }).HasPrincipalKey(x => new { x.Id, x.OrganizationId });
+        stockMovement.HasOne<Product>().WithMany().HasForeignKey(x => x.ProductId);
+        stockMovement.HasOne<CheckoutDraft>().WithMany().HasForeignKey(x => x.DraftId);
+        stockMovement.HasIndex(x => new { x.StoreId, x.ProductId, x.CreatedOn });
+        stockMovement.Property(x => x.Reason).HasMaxLength(16);
+        stockMovement.Property(x => x.Note).HasMaxLength(500);
+        stockMovement.ToTable("StockMovement", t => t.HasCheckConstraint("CK_StockMovement_Values",
+            "[QuantityDelta] <> 0 AND [Reason] IN ('received','damaged','count','other','sale') AND (([Reason] = 'sale' AND [DraftId] IS NOT NULL AND [QuantityDelta] < 0) OR ([Reason] <> 'sale' AND [DraftId] IS NULL))"));
+        modelBuilder.Entity<StoreStock>().ToTable("StoreStock", t => t.HasCheckConstraint("CK_StoreStock_ReorderLevel", "[ReorderLevel] BETWEEN 0 AND 1000000"));
+
+        modelBuilder.Entity<Register>().Property(x => x.ReceiptPrinter).HasMaxLength(100);
+        modelBuilder.Entity<Register>().Property(x => x.Scanner).HasMaxLength(100);
+        modelBuilder.Entity<Register>().Property(x => x.CardTerminalLabel).HasMaxLength(100);
+        modelBuilder.Entity<Location>().Property(x => x.Latitude).HasPrecision(9, 6);
+        modelBuilder.Entity<Location>().Property(x => x.Longitude).HasPrecision(9, 6);
+        modelBuilder.Entity<Location>().ToTable("Location", t => t.HasCheckConstraint("CK_Location_Coordinates",
+            "([Latitude] IS NULL AND [Longitude] IS NULL) OR ([Latitude] BETWEEN -90 AND 90 AND [Longitude] BETWEEN -180 AND 180)"));
         modelBuilder.Entity<Location>().Property(x => x.ReceiptFooter).HasMaxLength(500);
         modelBuilder.Entity<Location>().Property(x => x.ShowTaxBreakdown).HasDefaultValue(true);
     }

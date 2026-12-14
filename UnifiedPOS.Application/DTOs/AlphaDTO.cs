@@ -93,11 +93,17 @@ public static class AlphaDTO
     public record OrganizationView(Guid Id, string Name, string Currency);
     public record StoreImageView(Guid Id, int DisplayOrder, string FileName, string ContentType, long SizeBytes, int Width, int Height, DateTime CreatedAt, string Url);
     public record ImageDownload(byte[] Contents, string ContentType, string FileName);
-    public class StoreMapsInput { [StringLength(2048)] public string? GoogleMapsUrl { get; set; } }
+    public class StoreMapsInput
+    {
+        [StringLength(2048)] public string? GoogleMapsUrl { get; set; }
+        // Explicit coordinates for the store map; both or neither. The server never geocodes addresses.
+        [Range(-90, 90)] public decimal? Latitude { get; set; }
+        [Range(-180, 180)] public decimal? Longitude { get; set; }
+    }
     public record ImageUpload(Stream Contents);
     public record ValidatedStoreImage(byte[] Contents, string ContentType, string Extension, int Width, int Height, string SourceHash);
-    public record StoreView(Guid Id, Guid OrganizationId, string Name, string Address, string City, string Region, string PostalCode, string Country, string TimeZoneId, string Hours, string TaxSettingsNotes, string ReceiptSettingsNotes, bool IsActive, bool TaxEnabled = false, int TaxRateBasisPoints = 0, TaxMode TaxMode = TaxMode.Exclusive, long TaxConfigurationRevision = 0, string? GoogleMapsUrl = null, StoreImageView[]? LocationImages = null);
-    public record RegisterView(Guid Id, Guid StoreId, string Name, bool IsActive);
+    public record StoreView(Guid Id, Guid OrganizationId, string Name, string Address, string City, string Region, string PostalCode, string Country, string TimeZoneId, string Hours, string TaxSettingsNotes, string ReceiptSettingsNotes, bool IsActive, bool TaxEnabled = false, int TaxRateBasisPoints = 0, TaxMode TaxMode = TaxMode.Exclusive, long TaxConfigurationRevision = 0, string? GoogleMapsUrl = null, StoreImageView[]? LocationImages = null, decimal? Latitude = null, decimal? Longitude = null);
+    public record RegisterView(Guid Id, Guid StoreId, string Name, bool IsActive, DateTime? LastSeenAt = null, bool Online = false, string ReceiptPrinter = "", string Scanner = "", string CardTerminalLabel = "");
     public record AccountView(Guid Id, string Name, string UserName, UserRole Role, bool IsActive, Guid[] StoreIds, Guid[] RegisterIds);
     public record CategoryView(Guid Id, string Name);
     public record ProductView(Guid Id, Guid OrganizationId, Guid? StoreId, string Name, string Sku, string? Barcode, string Category, string Description, string SyncStatus, DateTime CreatedAt, string ReviewStatus = "not-required",

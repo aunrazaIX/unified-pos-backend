@@ -18,7 +18,7 @@ public sealed partial class AlphaService
         return ResponseMessage.Ok(records);
     }
 
-    private async Task<StoreView> MapStoreAsync(Location x, CancellationToken ct) => new(x.Id, x.OrganizationId, x.Name, x.Address, x.City, x.Region, x.PostalCode, x.Country, x.TimeZoneId, x.Hours, x.TaxSettingsNotes, x.ReceiptSettingsNotes, x.IsActive, x.TaxEnabled, x.TaxRateBasisPoints, x.TaxMode, x.TaxConfigurationRevision, x.GoogleMapsUrl, (await Repository.StoreImagesAsync(x.Id, ct)).Select(MapImage).ToArray());
+    private async Task<StoreView> MapStoreAsync(Location x, CancellationToken ct) => new(x.Id, x.OrganizationId, x.Name, x.Address, x.City, x.Region, x.PostalCode, x.Country, x.TimeZoneId, x.Hours, x.TaxSettingsNotes, x.ReceiptSettingsNotes, x.IsActive, x.TaxEnabled, x.TaxRateBasisPoints, x.TaxMode, x.TaxConfigurationRevision, x.GoogleMapsUrl, (await Repository.StoreImagesAsync(x.Id, ct)).Select(MapImage).ToArray(), x.Latitude, x.Longitude);
 
     public async Task<ResponseMessage> InspectRecordAsync(string kind, Guid id, CancellationToken ct)
     {
@@ -37,7 +37,7 @@ public sealed partial class AlphaService
                 var location = await Repository.FindAsync<Location>(x => x.Id == register.LocationId, ct) ?? throw PosException.Missing();
                 await StoreScopeAsync(location.OrganizationId, location.Id, false, ct);
                 if (request.Role == UserRole.Cashier) await CashierRegisterAsync(id, ct);
-                return ResponseMessage.Ok(new RegisterView(id, register.LocationId, register.Name, register.IsActive));
+                return ResponseMessage.Ok(MapRegister(register));
             case "user":
                 var user = await uow.UserRepository.FindUserAsync(x => x.Id == id, ct, false) ?? throw PosException.Missing();
                 await OrganizationScopeAsync(user.OrganizationId, ct);
@@ -81,7 +81,7 @@ public sealed partial class AlphaService
         var actor = await ActorAsync(ct);
         var ids = actor.Locations.Select(x => x.LocationId).ToArray();
         return ResponseMessage.Ok(await Repository.PageAsync<Location, StoreView>(x => x.OrganizationId == organizationId && (Platform || OrganizationAdmin || ids.Contains(x.Id)) && (page.SearchString == null || x.Name.Contains(page.SearchString)),
-            x => new StoreView(x.Id, x.OrganizationId, x.Name, x.Address, x.City, x.Region, x.PostalCode, x.Country, x.TimeZoneId, x.Hours, x.TaxSettingsNotes, x.ReceiptSettingsNotes, x.IsActive, x.TaxEnabled, x.TaxRateBasisPoints, x.TaxMode, x.TaxConfigurationRevision, x.GoogleMapsUrl, x.LocationImages.OrderBy(i => i.DisplayOrder).Select(i => new StoreImageView(i.Id, i.DisplayOrder, i.FileName, i.ContentType, i.SizeBytes, i.Width, i.Height, i.CreatedOn, "/api/v1/alpha/stores/" + x.Id + "/location-images/" + i.Id)).ToArray()), page, ct));
+            x => new StoreView(x.Id, x.OrganizationId, x.Name, x.Address, x.City, x.Region, x.PostalCode, x.Country, x.TimeZoneId, x.Hours, x.TaxSettingsNotes, x.ReceiptSettingsNotes, x.IsActive, x.TaxEnabled, x.TaxRateBasisPoints, x.TaxMode, x.TaxConfigurationRevision, x.GoogleMapsUrl, x.LocationImages.OrderBy(i => i.DisplayOrder).Select(i => new StoreImageView(i.Id, i.DisplayOrder, i.FileName, i.ContentType, i.SizeBytes, i.Width, i.Height, i.CreatedOn, "/api/v1/alpha/stores/" + x.Id + "/location-images/" + i.Id)).ToArray(), x.Latitude, x.Longitude), page, ct));
     }
 
     public Task<ResponseMessage> SaveStoreAsync(Guid organizationId, Guid? id, LocationRequest model, string key, CancellationToken ct) => MutateAsync("Alpha.Store.Save", key, new { organizationId, id, model }, async () =>
@@ -125,8 +125,9 @@ public sealed partial class AlphaService
         await StoreScopeAsync(organizationId, storeId, false, ct);
         var actor = await ActorAsync(ct);
         var assigned = actor.Registers.Select(x => x.RegisterId).ToArray();
+        var onlineSince = DateTime.UtcNow - RegisterOnlineWindow;
         return ResponseMessage.Ok(await Repository.PageAsync<Register, RegisterView>(x => x.LocationId == storeId && (request.Role != UserRole.Cashier || assigned.Contains(x.Id)) && (page.SearchString == null || x.Name.Contains(page.SearchString)),
-            x => new RegisterView(x.Id, x.LocationId, x.Name, x.IsActive), page, ct));
+            x => new RegisterView(x.Id, x.LocationId, x.Name, x.IsActive, x.LastSeenAt, x.LastSeenAt >= onlineSince, x.ReceiptPrinter, x.Scanner, x.CardTerminalLabel), page, ct));
     }
 
     public Task<ResponseMessage> SaveRegisterAsync(Guid storeId, Guid? id, RegisterRequest model, string key, CancellationToken ct) => MutateAsync("Alpha.Register.Save", key, new { storeId, id, model }, async () =>
@@ -138,7 +139,7 @@ public sealed partial class AlphaService
         register.Name = model.Name.Trim(); register.IsActive = model.IsActive;
         if (!id.HasValue) Repository.Add(register);
         AuditOrganization(store.OrganizationId, "Alpha.Register.Saved", register.Id, storeId);
-        return new RegisterView(register.Id, storeId, register.Name, register.IsActive);
+        return MapRegister(register);
     }, ct);
 
     public async Task<ResponseMessage> AccountsAsync(Guid organizationId, Guid? storeId, Pagination page, CancellationToken ct)

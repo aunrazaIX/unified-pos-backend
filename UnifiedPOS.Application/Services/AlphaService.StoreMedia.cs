@@ -67,6 +67,10 @@ public sealed partial class AlphaService
         {
             var store = await StoreMediaAdminAsync(organizationId, storeId, ct);
             store.GoogleMapsUrl = StoreMediaPolicy.ValidateMapsUrl(model.GoogleMapsUrl);
+            if (model.Latitude.HasValue != model.Longitude.HasValue) throw PosException.Invalid("Provide both latitude and longitude, or neither.");
+            if (model.Latitude is < -90 or > 90 || model.Longitude is < -180 or > 180) throw PosException.Invalid("Latitude must be -90..90 and longitude -180..180.");
+            store.Latitude = model.Latitude.HasValue ? Math.Round(model.Latitude.Value, 6) : null;
+            store.Longitude = model.Longitude.HasValue ? Math.Round(model.Longitude.Value, 6) : null;
             AuditOrganization(organizationId, "Alpha.Store.Maps.Saved", storeId, storeId);
             return await MapStoreAsync(store, ct);
         }, ct);

@@ -55,7 +55,9 @@ public class ApiContractTests
     [Fact]
     public void EveryMutationExceptAuthenticationAndDisabledSyncRequiresIdempotencyKey()
     {
-        var exempt = new HashSet<string> { "AuthController.Login", "AuthController.Pin", "AuthController.Refresh", "AuthController.Logout", "PosController.Sync", "PosController.SelectRegister" };
+        var exempt = new HashSet<string> { "AuthController.Login", "AuthController.Pin", "AuthController.Refresh", "AuthController.Logout", "PosController.Sync", "PosController.SelectRegister",
+            // Heartbeats are naturally idempotent and frequent; storing an operation per beat would grow the ledger without bound.
+            "AlphaController.Heartbeat" };
         var mutations = Controllers.SelectMany(type => type.GetMethods(BindingFlags.Instance | BindingFlags.Public)
             .Where(method => method.GetCustomAttributes().Any(attribute => attribute is HttpPostAttribute or HttpPutAttribute))
             .Select(method => (Name: $"{type.Name}.{method.Name}", Method: method)));
