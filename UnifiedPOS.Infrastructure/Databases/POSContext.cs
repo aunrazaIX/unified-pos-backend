@@ -55,6 +55,15 @@ namespace UnifiedPOS.Infrastructure.Databases
             modelBuilder.Entity<CheckoutDraftLine>().Property(x => x.PriceOverrideReason).HasMaxLength(200);
             modelBuilder.Entity<CheckoutDraftLine>().ToTable("CheckoutDraftLine", table => table.HasCheckConstraint("CK_CheckoutDraftLine_PriceSource",
                 "[PriceSource] IN ('catalog','override') AND ([ServerPriceCents] IS NULL OR [ServerPriceCents] BETWEEN 0 AND 10000000000) AND ([PriceSource] = 'override' OR ([ServerPriceCents] IS NOT NULL AND [ServerPriceCents] = [UnitPriceCents]))"));
+            modelBuilder.Entity<CheckoutDraft>().Property(x => x.PaymentStatus).HasMaxLength(32).HasDefaultValue("not-processed");
+            modelBuilder.Entity<CheckoutDraft>().ToTable("CheckoutDraft", table => table.HasCheckConstraint("CK_CheckoutDraft_Payment",
+                "[PaymentStatus] IN ('not-processed','recorded-externally') AND [ChangeDueCents] BETWEEN 0 AND 10000000000"));
+            modelBuilder.Entity<CheckoutDraft>().HasMany(x => x.Tenders).WithOne().HasForeignKey(x => x.CheckoutDraftId);
+            modelBuilder.Entity<CheckoutTender>().Property(x => x.Method).HasMaxLength(16);
+            modelBuilder.Entity<CheckoutTender>().HasIndex(x => new { x.CheckoutDraftId, x.Sequence }).IsUnique();
+            modelBuilder.Entity<CheckoutTender>().ToTable("CheckoutTender", table => table.HasCheckConstraint("CK_CheckoutTender_Values",
+                "[Method] IN ('cash','card-external') AND [Sequence] BETWEEN 0 AND 9 AND [AmountCents] BETWEEN 1 AND 10000000000 AND [ChangeCents] >= 0 AND " +
+                "(([Method] = 'cash' AND [CashReceivedCents] = [AmountCents] + [ChangeCents]) OR ([Method] = 'card-external' AND [CashReceivedCents] IS NULL AND [ChangeCents] = 0))"));
             modelBuilder.Entity<Product>().Property(x => x.Currency).HasMaxLength(3);
             modelBuilder.Entity<Product>().Property(x => x.Revision).IsConcurrencyToken().HasDefaultValue(1L);
             modelBuilder.Entity<Product>().ToTable("Product", table => table.HasCheckConstraint("CK_Product_AlphaPrice",
@@ -156,6 +165,13 @@ namespace UnifiedPOS.Infrastructure.Databases
             foreach (var entry in ChangeTracker.Entries<CheckoutDraft>().Where(e => e.State is EntityState.Modified or EntityState.Deleted))
                 if (entry.OriginalValues.GetValue<DateTime?>(nameof(CheckoutDraft.CompletedOn)).HasValue)
                     throw new InvalidOperationException("Completed local sales are immutable.");
+            foreach (var entry in ChangeTracker.Entries<CheckoutTender>().Where(e => e.State is EntityState.Added or EntityState.Deleted))
+            {
+                // Tenders are written only alongside the completion that records them, and never removed.
+                var parent = ChangeTracker.Entries<CheckoutDraft>().SingleOrDefault(x => x.Entity.Id == entry.Entity.CheckoutDraftId);
+                if (entry.State == EntityState.Deleted || parent == null || parent.OriginalValues.GetValue<DateTime?>(nameof(CheckoutDraft.CompletedOn)).HasValue)
+                    throw new InvalidOperationException("Recorded tenders are immutable.");
+            }
             foreach (var entry in ChangeTracker.Entries<CheckoutDraftLine>().Where(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted))
             {
                 var parent = ChangeTracker.Entries<CheckoutDraft>().SingleOrDefault(x => x.Entity.Id == entry.Entity.CheckoutDraftId);
@@ -169,7 +185,7 @@ namespace UnifiedPOS.Infrastructure.Databases
             }
             foreach (var entry in ChangeTracker.Entries<Entity>().Where(e => e.State == EntityState.Modified))
             {
-                if (entry.Entity is CheckoutQuote or AuditEvent or OutboxMessage or Operation or Payment or Refund or RefundLine or DayClose)
+                if (entry.Entity is CheckoutTender or CheckoutQuote or AuditEvent or OutboxMessage or Operation or Payment or Refund or RefundLine or DayClose)
                     throw new InvalidOperationException("Immutable records cannot be modified.");
                 entry.Entity.ModifiedOn = DateTime.UtcNow;
             }

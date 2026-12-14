@@ -22,5 +22,8 @@ public class CheckoutDraft : Entity
     public long Revision { get; set; } = 1;
     public DateTime? DeletedOn { get; set; }
     public DateTime? CompletedOn { get; set; }
+    public string PaymentStatus { get; set; } = "not-processed";
+    public long ChangeDueCents { get; set; }
     public ICollection<CheckoutDraftLine> Lines { get; set; } = [];
+    public ICollection<CheckoutTender> Tenders { get; set; } = [];
 }

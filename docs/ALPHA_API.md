@@ -66,7 +66,7 @@ Enums retain existing numeric JSON encoding. JWT role claims/token response cons
 | GET `/drafts/{id}` | — | DraftView; inspect or resume; no state transition |
 | POST `/drafts/{id}/quote` | QuoteInput | QuoteView; owning cashier/register; persisted 15-minute preview, no draft creation or completion |
 | PUT `/drafts/{id}` | DraftInput | DraftView; create with expectedRevision=0 or autosave matching revision; owning cashier/register only |
-| POST `/drafts/{id}/complete` | RevisionInput | DraftView; owning cashier/current assigned register; sole completion transition |
+| POST `/drafts/{id}/complete` | `{expectedRevision,tenders?}` | DraftView; owning cashier/current assigned register; sole completion transition; optional tender recording (see Tender recording at completion) |
 | DELETE `/drafts/{id}` | RevisionInput in JSON body | null; owner cashier or selected-store Manager; stale/completed records rejected, tombstone retained |
 
 Platform and organization-admin detail/list/summary scope is the same. A store administrator must select an assigned active store even when inspecting shared products; the origin of a product does not limit organization-wide visibility. A cashier's removed register assignment removes access to that register's history and operations immediately. Assignment-removal requests revoke sessions, requiring login again. Multiple concurrent cashiers can be assigned to one register; alpha checkout does not open an exclusive legacy shift.
@@ -956,4 +956,43 @@ Additive migration `20261214202235_AlphaProductPricing`; the idempotent script i
 - Marks every existing draft and completed-sale line as `override`, since those prices were entered by hand. No totals or other completed-sale fields are rewritten.
 
 Apply the migration before deploying the frontend that omits `unitPriceCents`.
+
+## Tender recording at completion (2026-12-15)
+
+`POST /drafts/{id}/complete` can now record how the customer paid. This is bookkeeping only: there is no gateway processing, authorization, settlement or offline replay, and no card data is accepted or returned.
+
+### Role matrix
+
+| PlatformAdmin (4) | Owner (0) / Admin (1) | Manager (2) | Cashier (3) |
+|---|---|---|---|
+| 403 | 403 | 403 | Owning cashier on the draft's currently assigned register |
+
+### Request
+
+```json
+{"expectedRevision":2,"tenders":[{"method":"cash","amountCents":15000,"cashReceivedCents":20000},{"method":"card-external","amountCents":10000}]}
+```
+
+- `tenders` is optional. Leave it out and completion works exactly as before: `paymentStatus: "not-processed"`, `tenders: []`, `changeDueCents: 0`.
+- When present, it holds 1–10 tenders. `method` is `cash` or `card-external`. `amountCents` is 1–10,000,000,000.
+- The tender amounts must add up exactly to `totalCents`. Overpaid cash goes in `cashReceivedCents`, not `amountCents`.
+- `cashReceivedCents` is only allowed on cash tenders and must be at least `amountCents`. If it's left out, the cash is assumed exact.
+- `card-external` means the card was taken on a standalone terminal.
+
+### Response additions on DraftView
+
+```json
+{"paymentStatus":"recorded-externally","changeDueCents":5000,"plannedCashCents":15000,"plannedCardCents":10000,
+ "tenders":[{"method":"cash","amountCents":15000,"cashReceivedCents":20000,"changeCents":5000},{"method":"card-external","amountCents":10000,"cashReceivedCents":null,"changeCents":0}]}
+```
+
+The server computes the change. The recorded cash/card split replaces `plannedCashCents`/`plannedCardCents`, so both always describe the same sale. `paymentStatus` is `not-processed` or `recorded-externally`, and nothing is ever processed. Tenders are immutable once recorded: the persistence layer rejects any change or deletion, or a tender added to an already completed sale. A repeated completion returns the stored sale without recording tenders again. The cash tenders are what the shift's expected cash will use once shifts are built.
+
+### Errors
+
+400 (tender count, method, amounts, `cashReceivedCents` rules, sum not equal to the total), 401, 403 (persona or register scope), 404, 409 (stale revision, tax settings changed, idempotency key reused with a different payload). A failed request completes nothing and records no tenders.
+
+### Migration
+
+Additive migration `20261214204107_AlphaTenderRecording`; the idempotent script is `Databases/Migrations/AlphaTenderRecording.sql`. It adds `CheckoutDraft.PaymentStatus` (default `not-processed`) and `ChangeDueCents` (default 0), and the `CheckoutTender` table with check constraints and a restrictive foreign key. Existing completed sales keep `not-processed` with no tenders, which is accurate. The organization purge also removes tenders.
 

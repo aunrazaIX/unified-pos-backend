@@ -205,6 +205,9 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
                         .HasMaxLength(1000)
                         .HasColumnType("nvarchar(1000)");
 
+                    b.Property<long>("ChangeDueCents")
+                        .HasColumnType("bigint");
+
                     b.Property<DateTime?>("CompletedOn")
                         .HasColumnType("datetime2");
 
@@ -224,6 +227,13 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
 
                     b.Property<Guid>("OrganizationId")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("PaymentStatus")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)")
+                        .HasDefaultValue("not-processed");
 
                     b.Property<long>("PlannedCardCents")
                         .HasColumnType("bigint");
@@ -283,6 +293,8 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
                     b.ToTable("CheckoutDraft", null, t =>
                         {
                             t.HasCheckConstraint("CK_CheckoutDraft_Amounts", "[TotalCents] >= 0 AND [TotalCents] <= 10000000000 AND [PlannedCashCents] >= 0 AND [PlannedCardCents] >= 0 AND [PlannedCashCents] + [PlannedCardCents] = [TotalCents] AND [Revision] > 0");
+
+                            t.HasCheckConstraint("CK_CheckoutDraft_Payment", "[PaymentStatus] IN ('not-processed','recorded-externally') AND [ChangeDueCents] BETWEEN 0 AND 10000000000");
 
                             t.HasCheckConstraint("CK_CheckoutDraft_Tax", "[SubtotalCents] BETWEEN 0 AND 10000000000 AND [TaxAmountCents] BETWEEN 0 AND 10000000000 AND [SubtotalCents] + [TaxAmountCents] = [TotalCents] AND [TaxRateBasisPoints] BETWEEN 0 AND 10000 AND [TaxMode] IN (0,1) AND [AppliedTaxConfigurationRevision] >= 0 AND ([TaxEnabled] = 1 OR ([TaxAmountCents] = 0 AND [TaxRateBasisPoints] = 0))");
                         });
@@ -395,6 +407,54 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
                     b.HasIndex("ExpiresOn");
 
                     b.ToTable("CheckoutQuote");
+                });
+
+            modelBuilder.Entity("UnifiedPOS.Domain.Entities.CheckoutTender", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<long>("AmountCents")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("CashReceivedCents")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("ChangeCents")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("CheckoutDraftId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedOn")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Method")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<DateTime>("ModifiedOn")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("Sequence")
+                        .HasColumnType("int");
+
+                    b.Property<byte[]>("Version")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CheckoutDraftId", "Sequence")
+                        .IsUnique();
+
+                    b.ToTable("CheckoutTender", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_CheckoutTender_Values", "[Method] IN ('cash','card-external') AND [Sequence] BETWEEN 0 AND 9 AND [AmountCents] BETWEEN 1 AND 10000000000 AND [ChangeCents] >= 0 AND (([Method] = 'cash' AND [CashReceivedCents] = [AmountCents] + [ChangeCents]) OR ([Method] = 'card-external' AND [CashReceivedCents] IS NULL AND [ChangeCents] = 0))");
+                        });
                 });
 
             modelBuilder.Entity("UnifiedPOS.Domain.Entities.Customer", b =>
@@ -1923,6 +1983,15 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("UnifiedPOS.Domain.Entities.CheckoutTender", b =>
+                {
+                    b.HasOne("UnifiedPOS.Domain.Entities.CheckoutDraft", null)
+                        .WithMany("Tenders")
+                        .HasForeignKey("CheckoutDraftId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("UnifiedPOS.Domain.Entities.Customer", b =>
                 {
                     b.HasOne("UnifiedPOS.Domain.Entities.Organization", null)
@@ -2287,6 +2356,8 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
             modelBuilder.Entity("UnifiedPOS.Domain.Entities.CheckoutDraft", b =>
                 {
                     b.Navigation("Lines");
+
+                    b.Navigation("Tenders");
                 });
 
             modelBuilder.Entity("UnifiedPOS.Domain.Entities.Location", b =>

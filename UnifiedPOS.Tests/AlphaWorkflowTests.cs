@@ -79,7 +79,7 @@ public partial class AlphaWorkflowTests
         var id = Guid.NewGuid(); var key = Key();
         await f.Service.SaveDraftAsync(id, f.Input(), Key(), default);
         Assert.Null((await f.Context.Set<CheckoutDraft>().SingleAsync()).CompletedOn);
-        var input = new RevisionInput { ExpectedRevision = 1 };
+        var input = new CompleteDraftInput { ExpectedRevision = 1 };
         var completed = Assert.IsType<DraftView>((await f.Service.CompleteDraftAsync(id, input, key, default)).data);
         Assert.Equal("completed", completed.Status);
         Assert.Equal("not-processed", completed.PaymentStatus);

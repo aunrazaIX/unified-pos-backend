@@ -3985,6 +3985,7 @@
         "tags": [
           "Alpha"
         ],
+        "description": "Explicit completion. Optional tenders [{method: cash|card-external, amountCents, cashReceivedCents?}] must sum exactly to the total; the server computes changeDueCents. card-external means a standalone terminal: nothing is processed and paymentStatus becomes recorded-externally. No card data is accepted.",
         "parameters": [
           {
             "name": "id",
@@ -4007,17 +4008,17 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RevisionInput"
+                "$ref": "#/components/schemas/CompleteDraftInput"
               }
             },
             "text/json": {
               "schema": {
-                "$ref": "#/components/schemas/RevisionInput"
+                "$ref": "#/components/schemas/CompleteDraftInput"
               }
             },
             "application/*+json": {
               "schema": {
-                "$ref": "#/components/schemas/RevisionInput"
+                "$ref": "#/components/schemas/CompleteDraftInput"
               }
             }
           },
@@ -9293,6 +9294,31 @@
         },
         "additionalProperties": false
       },
+      "CompleteDraftInput": {
+        "type": "object",
+        "properties": {
+          "tenders": {
+            "maxItems": 10,
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/TenderInput"
+            }
+          },
+          "expectedRevision": {
+            "maximum": 9223372036854776000,
+            "minimum": 1,
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          }
+        }
+      },
       "Conditions": {
         "type": "object",
         "properties": {
@@ -10343,6 +10369,24 @@
             ],
             "format": "int64",
             "default": 0
+          },
+          "changeDueCents": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64",
+            "default": 0
+          },
+          "tenders": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/TenderView"
+            }
           }
         }
       },
@@ -12679,8 +12723,80 @@
         "type": "integer",
         "default": 0
       },
+      "TenderInput": {
+        "required": [
+          "method"
+        ],
+        "type": "object",
+        "properties": {
+          "method": {
+            "pattern": "^(cash|card-external)$",
+            "type": "string"
+          },
+          "amountCents": {
+            "maximum": 10000000000,
+            "minimum": 1,
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "cashReceivedCents": {
+            "maximum": 10000000000,
+            "minimum": 1,
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          }
+        }
+      },
       "TenderType": {
         "type": "integer"
+      },
+      "TenderView": {
+        "required": [
+          "method",
+          "amountCents",
+          "cashReceivedCents",
+          "changeCents"
+        ],
+        "type": "object",
+        "properties": {
+          "method": {
+            "type": "string"
+          },
+          "amountCents": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "cashReceivedCents": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "changeCents": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          }
+        }
       },
       "UpdateInput": {
         "required": [

@@ -163,7 +163,7 @@ public sealed partial class AlphaService
             throw PosException.Invalid("Local allocation must equal the server-calculated total, at most 10,000,000,000 minor units.");
     }
 
-    public Task<ResponseMessage> CompleteDraftAsync(Guid id, RevisionInput model, string key, CancellationToken ct) => MutateAsync("Alpha.Draft.Complete", key, new { id, model }, async () =>
+    public Task<ResponseMessage> CompleteDraftAsync(Guid id, CompleteDraftInput model, string key, CancellationToken ct) => MutateAsync("Alpha.Draft.Complete", key, new { id, model }, async () =>
     {
         var draft = await DraftAsync(id, true, ct);
         // The draft identity itself is a second idempotency guard, even with a different operation key.
@@ -173,6 +173,7 @@ public sealed partial class AlphaService
         if (store.TaxConfigurationRevision != draft.AppliedTaxConfigurationRevision || store.TaxEnabled != draft.TaxEnabled ||
             (store.TaxEnabled ? store.TaxRateBasisPoints : 0) != draft.TaxRateBasisPoints || store.TaxMode != draft.TaxMode)
             throw PosException.Conflict("Store tax settings changed. Request a new quote, review totals and save the draft before completing.");
+        if (model.Tenders != null) RecordTenders(draft, model.Tenders);
         draft.CompletedOn = DateTime.UtcNow;
         draft.ModifiedOn = draft.CompletedOn.Value;
         draft.Revision++;
@@ -192,7 +193,52 @@ public sealed partial class AlphaService
         return null;
     }, ct);
 
+    public const string CashTender = "cash";
+    public const string ExternalCardTender = "card-external";
+    public const string NotProcessedPaymentStatus = "not-processed";
+    public const string RecordedExternallyPaymentStatus = "recorded-externally";
+    private const int MaximumTenders = 10;
+
+    // Records how the customer paid. Nothing is sent to a gateway; card tenders were taken on a standalone terminal.
+    private static void RecordTenders(CheckoutDraft draft, TenderInput[] tenders)
+    {
+        if (tenders.Length is < 1 or > MaximumTenders || tenders.Any(x => x == null))
+            throw PosException.Invalid("Record 1–10 tenders, or omit tenders entirely.");
+        long cash = 0, card = 0, change = 0;
+        var sequence = 0;
+        foreach (var tender in tenders)
+        {
+            if (tender.AmountCents is < 1 or > AlphaTaxCalculator.MaximumAmountCents) throw PosException.Invalid("Tender amounts must be 1–10,000,000,000 minor units.");
+            long tenderChange = 0;
+            switch (tender.Method)
+            {
+                case CashTender:
+                    var received = tender.CashReceivedCents ?? tender.AmountCents;
+                    if (received < tender.AmountCents || received > AlphaTaxCalculator.MaximumAmountCents) throw PosException.Invalid("Cash received must cover the cash tender amount.");
+                    tenderChange = received - tender.AmountCents;
+                    cash = checked(cash + tender.AmountCents);
+                    break;
+                case ExternalCardTender:
+                    if (tender.CashReceivedCents.HasValue) throw PosException.Invalid("cashReceivedCents applies only to cash tenders.");
+                    card = checked(card + tender.AmountCents);
+                    break;
+                default:
+                    throw PosException.Invalid("Tender method must be cash or card-external.");
+            }
+            change = checked(change + tenderChange);
+            draft.Tenders.Add(new CheckoutTender { CheckoutDraftId = draft.Id, Sequence = sequence++, Method = tender.Method, AmountCents = tender.AmountCents,
+                CashReceivedCents = tender.Method == CashTender ? tender.CashReceivedCents ?? tender.AmountCents : null, ChangeCents = tenderChange });
+        }
+        if (checked(cash + card) != draft.TotalCents) throw PosException.Invalid("Tender amounts must equal the sale total exactly; overpaid cash belongs in cashReceivedCents.");
+        // The recorded split replaces the planned allocation so both always describe the same sale.
+        draft.PlannedCashCents = cash;
+        draft.PlannedCardCents = card;
+        draft.ChangeDueCents = change;
+        draft.PaymentStatus = RecordedExternallyPaymentStatus;
+    }
+
     private static DraftView MapDraft(CheckoutDraft x) => new(x.Id, x.OrganizationId, x.StoreId, x.RegisterId, x.CashierId, x.CashierName, x.RegisterName, x.Currency,
-        x.CompletedOn.HasValue ? "completed" : "draft", "not-processed", x.Lines.Any(l => l.PriceSource == OverridePriceSource) ? OverrideCalculationBasis : CatalogCalculationBasis, x.Revision, x.TotalCents, x.PlannedCashCents, x.PlannedCardCents, x.CreatedOn, x.ModifiedOn, x.CompletedOn,
-        x.Lines.Select(l => new DraftLineView(l.ProductId, l.Name, l.Sku, l.Quantity, l.UnitPriceCents, l.PriceSource, l.ServerPriceCents, l.PriceOverrideReason)).ToArray(), x.SubtotalCents, x.TaxAmountCents, x.TaxEnabled, x.TaxRateBasisPoints, x.TaxMode, x.AppliedTaxConfigurationRevision);
+        x.CompletedOn.HasValue ? "completed" : "draft", x.PaymentStatus, x.Lines.Any(l => l.PriceSource == OverridePriceSource) ? OverrideCalculationBasis : CatalogCalculationBasis, x.Revision, x.TotalCents, x.PlannedCashCents, x.PlannedCardCents, x.CreatedOn, x.ModifiedOn, x.CompletedOn,
+        x.Lines.Select(l => new DraftLineView(l.ProductId, l.Name, l.Sku, l.Quantity, l.UnitPriceCents, l.PriceSource, l.ServerPriceCents, l.PriceOverrideReason)).ToArray(), x.SubtotalCents, x.TaxAmountCents, x.TaxEnabled, x.TaxRateBasisPoints, x.TaxMode, x.AppliedTaxConfigurationRevision,
+        x.ChangeDueCents, x.Tenders.OrderBy(t => t.Sequence).Select(t => new TenderView(t.Method, t.AmountCents, t.CashReceivedCents, t.ChangeCents)).ToArray());
 }

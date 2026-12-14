@@ -77,6 +77,19 @@ public static class AlphaDTO
         [Range(0, 10000000000L)] public long PlannedCardCents { get; set; }
     }
     public class RevisionInput { [Range(1, long.MaxValue)] public long ExpectedRevision { get; set; } }
+    public class TenderInput
+    {
+        [Required, RegularExpression("^(cash|card-external)$")] public string Method { get; set; } = "";
+        [Range(1, 10000000000L)] public long AmountCents { get; set; }
+        // Cash handed over by the customer; only valid for cash and never less than the tender amount.
+        [Range(1, 10000000000L)] public long? CashReceivedCents { get; set; }
+    }
+    public class CompleteDraftInput : RevisionInput
+    {
+        // Optional for backward compatibility; omitted means no tender is recorded.
+        [MaxLength(10)] public TenderInput[]? Tenders { get; set; }
+    }
+    public record TenderView(string Method, long AmountCents, long? CashReceivedCents, long ChangeCents);
     public record OrganizationView(Guid Id, string Name, string Currency);
     public record StoreImageView(Guid Id, int DisplayOrder, string FileName, string ContentType, long SizeBytes, int Width, int Height, DateTime CreatedAt, string Url);
     public record ImageDownload(byte[] Contents, string ContentType, string FileName);
@@ -92,7 +105,7 @@ public static class AlphaDTO
     public record StoreProductPriceView(Guid StoreId, Guid ProductId, string Currency, long? CatalogPriceCents, long? StorePriceCents, long? EffectivePriceCents, long Revision);
     public record DraftLineView(Guid ProductId, string Name, string Sku, int Quantity, long UnitPriceCents, string PriceSource = "catalog", long? ServerPriceCents = null, string? PriceOverrideReason = null);
     public record QuoteLineView(Guid ProductId, int Quantity, long UnitPriceCents, long? ServerPriceCents, string PriceSource, long LineTotalCents);
-    public record DraftView(Guid Id, Guid OrganizationId, Guid StoreId, Guid RegisterId, Guid CashierId, string CashierName, string RegisterName, string Currency, string Status, string PaymentStatus, string CalculationBasis, long Revision, long TotalCents, long PlannedCashCents, long PlannedCardCents, DateTime CreatedAt, DateTime UpdatedAt, DateTime? CompletedAt, DraftLineView[] Lines, long SubtotalCents = 0, long TaxAmountCents = 0, bool TaxEnabled = false, int TaxRateBasisPoints = 0, TaxMode TaxMode = TaxMode.Exclusive, long AppliedTaxConfigurationRevision = 0);
+    public record DraftView(Guid Id, Guid OrganizationId, Guid StoreId, Guid RegisterId, Guid CashierId, string CashierName, string RegisterName, string Currency, string Status, string PaymentStatus, string CalculationBasis, long Revision, long TotalCents, long PlannedCashCents, long PlannedCardCents, DateTime CreatedAt, DateTime UpdatedAt, DateTime? CompletedAt, DraftLineView[] Lines, long SubtotalCents = 0, long TaxAmountCents = 0, bool TaxEnabled = false, int TaxRateBasisPoints = 0, TaxMode TaxMode = TaxMode.Exclusive, long AppliedTaxConfigurationRevision = 0, long ChangeDueCents = 0, TenderView[]? Tenders = null);
     public record QuoteView(Guid QuoteId, Guid DraftId, Guid RegisterId, Guid StoreId, string Currency, long ExpectedRevision, DateTime ExpiresAt,
         long SubtotalCents, long TaxAmountCents, long TotalCents, bool TaxEnabled, int TaxRateBasisPoints, TaxMode TaxMode, long TaxConfigurationRevision, QuoteLineView[]? Lines = null);
     public record ActivityView(string Currency, bool Completed, int Count, long Quantity, long AmountCents);

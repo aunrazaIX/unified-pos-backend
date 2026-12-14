@@ -116,6 +116,7 @@ public sealed partial class AlphaController(IAlphaService service) : ControllerB
     [ProducesResponseType(typeof(Envelope<DraftView>), 200)]
     [HttpPut("drafts/{id:guid}")] public Task<ResponseMessage> SaveDraft(Guid id, DraftInput model, [FromHeader(Name = "Idempotency-Key")] string key, CancellationToken ct) => service.SaveDraftAsync(id, model, key, ct);
     [ProducesResponseType(typeof(Envelope<DraftView>), 200)]
-    [HttpPost("drafts/{id:guid}/complete")] public Task<ResponseMessage> CompleteDraft(Guid id, RevisionInput model, [FromHeader(Name = "Idempotency-Key")] string key, CancellationToken ct) => service.CompleteDraftAsync(id, model, key, ct);
+    [EndpointDescription("Explicit completion. Optional tenders [{method: cash|card-external, amountCents, cashReceivedCents?}] must sum exactly to the total; the server computes changeDueCents. card-external means a standalone terminal: nothing is processed and paymentStatus becomes recorded-externally. No card data is accepted.")]
+    [HttpPost("drafts/{id:guid}/complete")] public Task<ResponseMessage> CompleteDraft(Guid id, CompleteDraftInput model, [FromHeader(Name = "Idempotency-Key")] string key, CancellationToken ct) => service.CompleteDraftAsync(id, model, key, ct);
     [HttpDelete("drafts/{id:guid}")] public Task<ResponseMessage> DeleteDraft(Guid id, RevisionInput model, [FromHeader(Name = "Idempotency-Key")] string key, CancellationToken ct) => service.DeleteDraftAsync(id, model, key, ct);
 }
