@@ -70,7 +70,8 @@ public partial class AlphaWorkflowTests
     public async Task DiscountManagementDeniesEveryTenantPersona(UserRole role)
     {
         using var f = await Fixture.Create(); var actor = await f.AddActor(role); var service = f.For(actor.User, actor.Session); var org = actor.User.OrganizationId;
-        await AssertDiscountStatus(403, () => service.DiscountsAsync(org, new(), default));
+        // Tenant administrators and managers may read the summary directory; everything else stays platform-only.
+        if (role == UserRole.Cashier) await AssertDiscountStatus(403, () => service.DiscountsAsync(org, new(), default));
         await AssertDiscountStatus(403, () => service.DiscountAsync(org, Guid.NewGuid(), default));
         await AssertDiscountStatus(403, () => service.SaveDiscountAsync(org, null, BasicDiscount(), 0, Key(), default));
         await AssertDiscountStatus(403, () => service.DiscountLifecycleAsync(org, Guid.NewGuid(), new() { ExpectedRevision = 1, State = "configured" }, Key(), default));
@@ -83,7 +84,8 @@ public partial class AlphaWorkflowTests
     [Fact]
     public void DiscountHttpActionsHavePlatformOnlyAuthorization()
     {
-        var actions = new[] { "Discounts", "Discount", "CreateDiscount", "UpdateDiscount", "DiscountLifecycle", "DiscountVersions", "DiscountExclusions", "SaveDiscountExclusions", "DiscountExclusionVersions" };
+        Assert.Equal("PlatformAdmin,Owner,Admin,Manager", typeof(AlphaController).GetMethod("Discounts")!.GetCustomAttribute<AuthorizeAttribute>()!.Roles);
+        var actions = new[] { "Discount", "CreateDiscount", "UpdateDiscount", "DiscountLifecycle", "DiscountVersions", "DiscountExclusions", "SaveDiscountExclusions", "DiscountExclusionVersions" };
         foreach (var action in actions) Assert.Equal("PlatformAdmin", typeof(AlphaController).GetMethod(action)!.GetCustomAttribute<AuthorizeAttribute>()!.Roles);
     }
 

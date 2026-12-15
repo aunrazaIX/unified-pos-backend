@@ -85,6 +85,15 @@ public interface IAlphaService
     Task<ResponseMessage> RefundSaleAsync(Guid saleId, UnifiedPOS.Application.DTOs.OperationsDTO.RefundInput model, string key, CancellationToken ct);
     Task<ResponseMessage> VoidSaleAsync(Guid saleId, UnifiedPOS.Application.DTOs.OperationsDTO.VoidInput model, string key, CancellationToken ct);
     Task<ResponseMessage> RefundReceiptAsync(Guid refundId, CancellationToken ct);
+    Task<ResponseMessage> DiscountReportAsync(Guid organizationId, Insights.DashboardQuery query, CancellationToken ct);
+    Task<ResponseMessage> CustomerReportAsync(Guid organizationId, Insights.DashboardQuery query, CancellationToken ct);
+    Task<ResponseMessage> OverviewAsync(Guid organizationId, Insights.OverviewQuery query, CancellationToken ct);
+    Task<ResponseMessage> TargetsAsync(Guid organizationId, Insights.TargetQuery query, CancellationToken ct);
+    Task<ResponseMessage> SaveTargetAsync(Guid organizationId, Insights.TargetInput model, string key, CancellationToken ct);
+    Task<ResponseMessage> TargetProgressAsync(Guid organizationId, Insights.TargetQuery query, CancellationToken ct);
+    Task<ResponseMessage> ExceptionsAsync(Guid organizationId, Insights.ExceptionQuery query, CancellationToken ct);
+    Task<ResponseMessage> StoreHealthAsync(Guid storeId, CancellationToken ct);
+    Task<ResponseMessage> ManualDiscountsAsync(Guid registerId, CancellationToken ct);
     Task<ResponseMessage> CustomersAsync(Guid organizationId, Pagination page, CancellationToken ct);
     Task<ResponseMessage> CustomerAsync(Guid id, CancellationToken ct);
     Task<ResponseMessage> CreateCustomerAsync(Guid organizationId, CustomerInput model, string key, CancellationToken ct);

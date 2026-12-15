@@ -8,9 +8,9 @@ namespace UnifiedPOS.API.Controllers;
 
 public sealed partial class AlphaController
 {
-    [Authorize(Roles = "PlatformAdmin")]
+    [Authorize(Roles = "PlatformAdmin,Owner,Admin,Manager")]
     [HttpGet("organizations/{organizationId:guid}/discounts")]
-    [EndpointDescription("Platform-only configuration directory. Explicit target organization; standard alpha pagination and case-insensitive name search. Includes archived configurations. Every item has executable=false; no checkout evaluation exists.")]
+    [EndpointDescription("Configuration directory (summary fields only). PlatformAdmin any organization; Owner/Admin own organization and the selected-store Manager read-only; Cashier 403. Standard pagination and case-insensitive name search; includes archived configurations. executable is true only for active discounts.")]
     [ProducesResponseType(typeof(Envelope<DataListResponse<DiscountSummary>>), 200)]
     public Task<ResponseMessage> Discounts(Guid organizationId, [FromQuery] Pagination page, CancellationToken ct) => service.DiscountsAsync(organizationId, page, ct);
 

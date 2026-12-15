@@ -47,6 +47,19 @@ public partial class AlphaWorkflowTests
             await admin.CreateCustomerAsync(org, new() { Name = "Ana", Phone = "+1 555-0100" }, Key(), default);
             Assert.Single(Assert.IsType<DataListResponse<CustomerView>>((await admin.CustomersAsync(org, new() { SearchString = "555" }, default)).data).Items);
             Assert.IsType<DataListResponse<RegisterView>>((await admin.RegistersAsync(org, f.Store.Id, new(), default)).data);
+            var range = new DashboardQuery { From = DateTime.UtcNow.AddDays(-1), To = DateTime.UtcNow.AddHours(1) };
+            Assert.IsType<DiscountReportView>((await admin.DiscountReportAsync(org, range, default)).data);
+            Assert.Equal(2, Assert.IsType<CustomerReportView>((await manager.CustomerReportAsync(org, range, default)).data).AnonymousSalesCount);
+            foreach (var period in new[] { "today", "week", "month", "year" })
+                Assert.IsType<OverviewView>((await admin.OverviewAsync(org, new() { Period = period }, default)).data);
+            var month = new DateOnly(DateTime.UtcNow.Year, DateTime.UtcNow.Month, 1);
+            await admin.SaveTargetAsync(org, new() { Period = "month", PeriodStart = month, StoreId = f.Store.Id, Currency = "PKR", TargetCents = 1000 }, Key(), default);
+            Assert.Single(Assert.IsType<TargetView[]>((await manager.TargetsAsync(org, new(), default)).data));
+            Assert.Equal(1000, Assert.IsType<TargetProgressView>((await manager.TargetProgressAsync(org, new() { Period = "month" }, default)).data).TargetCents);
+            var exceptions = Assert.IsType<ExceptionItem[]>((await admin.ExceptionsAsync(org, new(), default)).data);
+            Assert.Contains(exceptions, x => x.Kind == "refund"); Assert.Contains(exceptions, x => x.Kind == "stock-adjustment");
+            Assert.IsType<StoreHealthView>((await manager.StoreHealthAsync(f.Store.Id, default)).data);
+            Assert.IsType<ManualDiscountOption[]>((await f.Service.ManualDiscountsAsync(f.Register.Id, default)).data);
             var platform = await f.AddActor(UserRole.PlatformAdmin, true);
             Assert.NotNull((await f.For(platform.User, platform.Session).PlatformSummaryAsync(new(), default)).data);
         }

@@ -65,6 +65,68 @@ public static class InsightsDTO
     }
     public record AuditEventView(Guid Id, string Action, Guid EntityId, Guid? StoreId, Guid ActorId, string ActorName, string? Reason, DateTime CreatedAt);
 
+    public class DashboardQuery
+    {
+        public DateTime? From { get; set; }
+        public DateTime? To { get; set; }
+        public Guid? StoreId { get; set; }
+    }
+    public record DiscountReportRow(Guid? DiscountId, string Name, string Source, string Currency, int Uses, long AmountCents);
+    public record CurrencyDiscountTotal(string Currency, int Uses, long AmountCents);
+    public record DiscountReportView(Guid OrganizationId, DateTime From, DateTime To, Guid? StoreId, DiscountReportRow[] Rows, CurrencyDiscountTotal[] Totals, int ManualApprovals);
+
+    public class TargetInput
+    {
+        [Required, RegularExpression("^(month|year)$")] public string Period { get; set; } = "month";
+        // First day of the month or year, in the store (or organization UTC) calendar.
+        [Required] public DateOnly? PeriodStart { get; set; }
+        public Guid? StoreId { get; set; }
+        [Required, RegularExpression("^(PKR|USD|EUR|GBP|AED|CAD|AUD)$")] public string Currency { get; set; } = "";
+        [Range(1, 10_000_000_000L)] public long TargetCents { get; set; }
+        // 0 creates the target; otherwise the current revision.
+        [Range(0, long.MaxValue)] public long ExpectedRevision { get; set; }
+    }
+    public class TargetQuery
+    {
+        [RegularExpression("^(month|year)$")] public string? Period { get; set; }
+        public DateOnly? PeriodStart { get; set; }
+        public Guid? StoreId { get; set; }
+        [RegularExpression("^(PKR|USD|EUR|GBP|AED|CAD|AUD)$")] public string? Currency { get; set; }
+    }
+    public record TargetView(Guid Id, Guid OrganizationId, Guid? StoreId, string Period, DateOnly PeriodStart, string Currency, long TargetCents, long Revision, DateTime UpdatedAt);
+    public record TargetProgressView(string Period, DateOnly PeriodStart, DateTime From, DateTime To, string TimeZoneId, Guid? StoreId, string Currency,
+        long ActualCents, long? TargetCents, long ProjectedCents, int ElapsedBasisPoints, int? AttainmentBasisPoints, int? ProjectedAttainmentBasisPoints, string Method);
+
+    public class OverviewQuery
+    {
+        [Required, RegularExpression("^(today|week|month|year)$")] public string Period { get; set; } = "today";
+        public Guid? StoreId { get; set; }
+        [RegularExpression("^(PKR|USD|EUR|GBP|AED|CAD|AUD)$")] public string? Currency { get; set; }
+    }
+    public record Comparison(long Current, long Previous, int? ChangeBasisPoints);
+    public record SeriesPoint(string Key, long CurrentCents, long PreviousCents);
+    public record CategoryShare(Guid? CategoryId, string Name, long AmountCents, int ShareBasisPoints);
+    public record StoreRank(Guid StoreId, string Name, long NetSalesCents, int Transactions, long AverageBasketCents, int? GrowthBasisPoints);
+    public record OverviewView(string Period, string Currency, string TimeZoneId, Guid? StoreId, DateTime From, DateTime To, DateTime PreviousFrom, DateTime PreviousTo,
+        Comparison NetSalesCents, Comparison Transactions, Comparison AverageBasketCents, SeriesPoint[] Series, long[] Hourly, CategoryShare[] Categories, StoreRank[] StoreRanking, DateTime GeneratedAt);
+
+    public record TopCustomer(Guid CustomerId, string Name, string Currency, int SalesCount, long AmountCents);
+    public record CustomerReportView(DateTime From, DateTime To, Guid? StoreId, int IdentifiedSalesCount, int AnonymousSalesCount, int NewCustomers, int ReturningCustomers, TopCustomer[] TopCustomers);
+
+    public class ExceptionQuery
+    {
+        [RegularExpression("^(open)$")] public string Status { get; set; } = "open";
+        public Guid? StoreId { get; set; }
+        [Range(1, 31)] public int Days { get; set; } = 7;
+    }
+    public record ExceptionItem(string Kind, Guid Id, string Title, string Detail, Guid? StoreId, long? AmountCents, string? Currency, DateTime CreatedAt, Guid EntityId);
+
+    public record RegisterHealth(Guid RegisterId, string Name, bool IsActive, bool Online, DateTime? LastSeenAt, string ReceiptPrinter, string Scanner, string CardTerminalLabel);
+    public record IntegrationStatus(string Name, string Status);
+    public record StoreHealthView(Guid StoreId, DateTime GeneratedAt, DateTime? LastSaleAt, int OpenShifts, RegisterHealth[] Registers, IntegrationStatus[] Integrations);
+
+    public record ManualDiscountOption(Guid Id, string Name, long Revision, string Type, int? BasisPoints, long? AmountMinor, string Currency);
+
     // Raw aggregates projected by the repository before labels are attached.
     public record ReportScope(Guid OrganizationId, Guid? StoreId, Guid? RegisterId, Guid? CashierId, DateTime From, DateTime To);
     // Sales grouping keys: "slot" (UTC quarter-hour start), store, register, cashier, category or total.

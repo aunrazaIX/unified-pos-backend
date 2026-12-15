@@ -2,6 +2,7 @@ using System.Text.Json;
 using UnifiedPOS.Application.Common;
 using UnifiedPOS.Application.Validation;
 using UnifiedPOS.Domain.Entities;
+using UnifiedPOS.Domain.Enums;
 using static UnifiedPOS.Application.DTOs.DiscountDTO;
 
 namespace UnifiedPOS.Application.Services;
@@ -26,9 +27,16 @@ public sealed partial class AlphaService
         ?? throw new InvalidOperationException("Stored discount policy is invalid.");
     private static long NextDiscountRevision(long revision) => revision == long.MaxValue ? throw PosException.Conflict("Revision limit reached.") : revision + 1;
 
+    // PlatformAdmin manages; Owner/Admin and the selected-store Manager read the summary directory only (no configuration bodies).
     public async Task<ResponseMessage> DiscountsAsync(Guid organizationId, Pagination page, CancellationToken ct)
     {
-        await DiscountOrganizationAsync(organizationId, ct);
+        if (Platform) await DiscountOrganizationAsync(organizationId, ct);
+        else
+        {
+            if (request.Role is not (UserRole.Owner or UserRole.Admin or UserRole.Manager)) throw PosException.Forbidden();
+            await OrganizationScopeAsync(organizationId, ct);
+            if (request.Role == UserRole.Manager) await StoreScopeAsync(organizationId, await SelectedStoreAsync(ct), false, ct);
+        }
         return ResponseMessage.Ok(await Repository.DiscountDirectoryAsync(organizationId, page, ct));
     }
     public async Task<ResponseMessage> DiscountAsync(Guid organizationId, Guid id, CancellationToken ct)

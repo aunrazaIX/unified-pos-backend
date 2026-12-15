@@ -35,6 +35,13 @@ public interface IAlphaRepository
     Task<List<SalesBucket>> SalesBucketsAsync(ReportScope scope, string grouping, CancellationToken ct);
     Task<List<RefundBucket>> RefundBucketsAsync(ReportScope scope, string grouping, CancellationToken ct);
     Task<List<OnlineSpan>> OnlineSpansAsync(ReportScope scope, int limit, CancellationToken ct);
+    Task<List<DiscountReportRow>> DiscountUsageAsync(ReportScope scope, CancellationToken ct);
+    Task<int> ManualApprovalsAsync(ReportScope scope, CancellationToken ct);
+    Task<(int Identified, int Anonymous, int Customers, int New)> CustomerStatsAsync(ReportScope scope, CancellationToken ct);
+    Task<List<TopCustomer>> TopCustomersAsync(ReportScope scope, string currency, int limit, CancellationToken ct);
+    Task<List<string>> SaleCurrenciesAsync(ReportScope scope, CancellationToken ct);
+    Task<List<(Guid StoreId, DateTime HourUtc, int Count)>> SalesByStoreHourAsync(Guid organizationId, Guid? storeId, DateTime from, DateTime to, CancellationToken ct);
+    Task<DateTime?> LastSaleAtAsync(Guid storeId, CancellationToken ct);
     Task<List<TopProductRow>> TopProductsAsync(Expression<Func<CheckoutDraft, bool>> filter, int limit, CancellationToken ct);
     Task<Dictionary<Guid, string>> NamesAsync(string kind, Guid[] ids, CancellationToken ct);
     Task<DataListResponse<PlatformOrganizationSummary>> PlatformSummaryAsync(Guid excludedOrganizationId, DateTime dayStartUtc, Pagination page, CancellationToken ct);

@@ -1175,3 +1175,109 @@ All are additive. Each has an idempotent script in `UnifiedPOS.Infrastructure/Da
 - `AlphaStockDevicesReporting`
 - `AlphaCustomers`: adds customer email, notes, revision and soft delete; draft `CustomerId` and `CustomerName`.
 - `AlphaCheckoutDiscounts`: adds `CheckoutDraftDiscount`, `DiscountApproval`, `CheckoutDraft.DiscountCents` and the organization manual-discount limit. It also recreates the discount state checks so they include `active`.
+
+## Dashboard reporting, refunds, cost and targets (2026-12-16)
+
+Conventions for everything below:
+- Base path `/api/v1/alpha`; results use the usual envelope and errors are ProblemDetails.
+- Amounts are integer minor units and rates are basis points. Currencies are never mixed: every row, total and overview carries one currency.
+- Ranges are `from` (inclusive) to `to` (exclusive), as ISO instants, at most 366 days. A longer or inverted range returns 400. An empty range returns zeros and `[]`, never 404.
+- Roles: Owner/Admin see the whole organization. A Manager is pinned to the selected store, and asking for another store returns 403. PlatformAdmin is read-only. Cashier gets 403 on every report.
+- Unknown values are `null`, never an assumed zero.
+- Reads need no Idempotency-Key. Every mutation needs `Idempotency-Key`, `expectedRevision` and writes an audit event.
+
+### Sales report additions (`GET /organizations/{org}/reports/sales` and `/export`)
+Rows and totals gain:
+- `discountCents` and `discountedSalesCount`.
+- `costCents` and `grossMarginCents` (subtotal minus cost). Both are `null` when any line in the bucket has no cost.
+- `costCoverageBasisPoints`: the share of lines that have a cost.
+- `refundCents`, `refundCount`, `voidCount` and `netSalesCents` (total minus refunds).
+- `averageCheckoutSeconds`: from draft creation to completion.
+- `activeRegisterMinutes`: for `groupBy=hour|register` only, built from heartbeat intervals.
+
+The response states `timeZoneId`. Day and hour buckets use the store zone when the report is pinned to one store, and UTC otherwise. The CSV adds the same columns plus `key=total` rows.
+
+### Product cost
+- `PUT /products/{id}` accepts `costCents` or `clearCost` (sending both returns 400; omitting both keeps the cost).
+- Changing the cost requires Owner/Admin (otherwise 403) and is audited as `Alpha.Product.CostChanged`.
+- Cashiers never see `costCents`.
+- The unit cost is snapshotted on each line when a sale completes. A cost in a different currency counts as missing.
+
+### Refunds and voids
+- `GET /sales/{id}/refunds` returns refundable quantities and the revision.
+- `POST /sales/{id}/refunds` takes `{lines[{lineId,quantity}], reason, method, expectedRevision}`, where `expectedRevision` is the number of refunds so far.
+- `POST /sales/{id}/void` reverses a sale that has no refunds.
+- Both are for Owner/Admin and selected-store Managers. They restore stock (reasons `refund` and `void`), pay cash out of the paying register's open shift, use the store receipt counter, and are audited as `Alpha.Sale.Refunded` and `Alpha.Sale.Voided`.
+- `GET /refunds/{id}/receipt` returns the refund receipt.
+
+### `GET /organizations/{org}/reports/discounts?from&to&storeId`
+Returns:
+- `rows`: discountId, name, source, currency, uses, amountCents.
+- `totals`: per currency.
+- `manualApprovals`: manager approvals created in the range.
+
+### Targets
+- `GET /organizations/{org}/targets?period&periodStart&storeId&currency`: at most 500. A Manager sees only the selected store's targets.
+- `PUT /organizations/{org}/targets` with `{period: month|year, periodStart, storeId?, currency, targetCents, expectedRevision}`:
+  - Owner/Admin only.
+  - `expectedRevision` 0 creates the target. A stale revision returns 409.
+  - `periodStart` must be the first day of the month or year (otherwise 400).
+  - Audited as `Alpha.Target.Saved`.
+- `GET /organizations/{org}/reports/target?period&periodStart&storeId&currency` returns `{actualCents, targetCents|null, projectedCents, elapsedBasisPoints, attainmentBasisPoints, projectedAttainmentBasisPoints, method: "linear-run-rate"}`.
+  - `actualCents` is net sales from the period start to now.
+  - `projectedCents = actualCents × 10000 / elapsedBasisPoints`. A finished period projects its actual amount.
+  - The period runs in the store zone (UTC organization-wide). It defaults to the current month in the organization currency.
+
+### `GET /organizations/{org}/reports/overview?period=today|week|month|year&storeId&currency`
+- Covers a single currency (the organization currency by default).
+- Returns `netSalesCents`, `transactions` and `averageBasketCents`, each as `{current, previous, changeBasisPoints|null}`.
+- `series`: 24 hours, 7 days, the days of the month, or 12 months, each with current and previous values.
+- `hourly[24]`: net per local hour.
+- `categories`: the top 5 by gross plus "Other".
+- `storeRanking`: up to 50 stores, empty for a Manager. Each has netSalesCents, transactions, averageBasketCents and growthBasisPoints.
+- Also `generatedAt`, the bounds of both periods, and `timeZoneId`.
+
+The current period runs from its local start to now. The previous period is the same length immediately before it. "today" instead compares with the same weekday one week earlier, up to the same time of day. Weeks start on Monday.
+
+### `GET /organizations/{org}/reports/customers?from&to&storeId`
+Returns:
+- `identifiedSalesCount` and `anonymousSalesCount`.
+- `newCustomers`: the first completed purchase in the organization falls inside the range.
+- `returningCustomers`.
+- `topCustomers`: the top 10 per currency, as id, name, salesCount and amountCents.
+
+Only the sale's snapshot name is returned. Phone and email never appear.
+
+### `GET /organizations/{org}/exceptions?status=open&storeId&days=7`
+Read-only, derived from existing records, newest first, up to 100 per kind:
+- `discount-approval`: unused, unexpired approvals.
+- `refund` and `void`: from the last `days` days.
+- `stock-adjustment`: manual movements with no sale.
+- `cash-variance`: closed shifts with a non-zero variance.
+- `day-close`: shifts open longer than 24 hours.
+
+Each item has kind, id, title, detail, storeId, amountCents, currency, createdAt and entityId.
+
+### `GET /stores/{id}/health`
+- Lists each register with `online` (heartbeat within 2 minutes), `lastSeenAt` and its device labels.
+- Includes `lastSaleAt` and `openShifts`.
+- `integrations`: `thrive-catalog-sync` reports `not-integrated`.
+- Cashier gets 403. A Manager may only ask for the selected store.
+
+### Store summary
+`GET /stores/{id}/summary` is verified against SQL Server. The earlier 500 came from report query translation, now fixed. An unknown time zone falls back to UTC.
+
+### Discount reads
+- `GET /organizations/{org}/discounts` (the summary directory) is now readable by Owner/Admin/Manager as well as PlatformAdmin.
+- `GET /registers/{id}/discounts/manual` lists the active manual-method discounts the register's store can apply now, in the organization currency, as `{id, name, revision, type, basisPoints?, amountMinor?, currency}`.
+  - For the assigned Cashier, the selected-store Manager, and Owner/Admin.
+  - Checkout still re-validates every selection.
+
+### Migration
+`20261216…_AlphaReportingRefundsTargets` adds:
+- `Product.CostCents`.
+- Line and draft cost and timing snapshots.
+- `AlphaRefund` / `AlphaRefundLine`, `RevenueTarget` and `RegisterOnlineInterval`.
+- A widened stock-movement constraint for `refund` and `void`.
+
+The change is additive. The idempotent script is checked in next to the migration.
