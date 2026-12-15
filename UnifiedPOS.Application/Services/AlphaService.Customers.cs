@@ -31,7 +31,7 @@ public sealed partial class AlphaService
 
     public Task<ResponseMessage> CreateCustomerAsync(Guid organizationId, CustomerInput model, string key, CancellationToken ct) => MutateAsync("Alpha.Customer.Create", key, new { organizationId, model }, async () =>
     {
-        if (Platform) throw PosException.Forbidden();
+        // PlatformAdmin targets the route organization explicitly; the scope check returns 404 when it does not exist.
         await CustomerReadScopeAsync(organizationId, ct);
         var customer = new Customer { OrganizationId = organizationId };
         await ApplyCustomerAsync(customer, model, ct);
@@ -52,6 +52,8 @@ public sealed partial class AlphaService
 
     public Task<ResponseMessage> DeleteCustomerAsync(Guid id, RevisionInput model, string key, CancellationToken ct) => MutateAsync("Alpha.Customer.Delete", key, new { id, model }, async () =>
     {
+        // Deletion stays with tenant administrators; platform access covers listing, creation and updates only.
+        if (Platform) throw PosException.Forbidden();
         var customer = await ManagedCustomerAsync(id, model.ExpectedRevision, ct);
         customer.DeletedOn = DateTime.UtcNow;
         customer.Revision++;
@@ -77,8 +79,10 @@ public sealed partial class AlphaService
 
     private async Task<Customer> ManagedCustomerAsync(Guid id, long expectedRevision, CancellationToken ct)
     {
-        if (request.Role is not (UserRole.Owner or UserRole.Admin or UserRole.Manager)) throw PosException.Forbidden();
-        var customer = await Repository.FindAsync<Customer>(x => x.Id == id && x.OrganizationId == OrgId && x.DeletedOn == null, ct) ?? throw PosException.Missing();
+        if (request.Role is not (UserRole.PlatformAdmin or UserRole.Owner or UserRole.Admin or UserRole.Manager)) throw PosException.Forbidden();
+        var platform = Platform;
+        var organizationId = OrgId;
+        var customer = await Repository.FindAsync<Customer>(x => x.Id == id && (platform || x.OrganizationId == organizationId) && x.DeletedOn == null, ct) ?? throw PosException.Missing();
         await CustomerReadScopeAsync(customer.OrganizationId, ct);
         if (customer.Revision != expectedRevision) throw PosException.Conflict("Customer revision is stale. Reload before saving.");
         return customer;

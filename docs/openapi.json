@@ -4662,7 +4662,7 @@
         "tags": [
           "Alpha"
         ],
-        "description": "Organization customers, paginated; searchString matches name or phone. Platform read-only; Owner/Admin; selected-store Manager; Cashier with an assigned register. Deleted customers are hidden.",
+        "description": "Organization customers, paginated; searchString matches name or phone. PlatformAdmin any organization; Owner/Admin; selected-store Manager; Cashier with an assigned register. Deleted customers are hidden.",
         "parameters": [
           {
             "name": "organizationId",
@@ -4778,7 +4778,7 @@
         "tags": [
           "Alpha"
         ],
-        "description": "Create a customer. Cashier at the register, Owner/Admin or selected-store Manager; PlatformAdmin is read-only. Phone is unique per organization.",
+        "description": "Create a customer in the route organization. PlatformAdmin any existing organization (404 if missing); Owner/Admin own organization; selected-store Manager; Cashier with an assigned register. Phone is unique per organization.",
         "parameters": [
           {
             "name": "organizationId",
@@ -4964,7 +4964,7 @@
         "tags": [
           "Alpha"
         ],
-        "description": "Replace customer details with expectedRevision. Owner/Admin or selected-store Manager.",
+        "description": "Replace customer details with expectedRevision. PlatformAdmin (the customer's organization), Owner/Admin or selected-store Manager.",
         "parameters": [
           {
             "name": "id",
@@ -5070,7 +5070,7 @@
         "tags": [
           "Alpha"
         ],
-        "description": "Soft delete with expectedRevision. Completed sales keep their customer snapshot. Owner/Admin or selected-store Manager.",
+        "description": "Soft delete with expectedRevision. Completed sales keep their customer snapshot. Owner/Admin or selected-store Manager; PlatformAdmin 403.",
         "parameters": [
           {
             "name": "id",

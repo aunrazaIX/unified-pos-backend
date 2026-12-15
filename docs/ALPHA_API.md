@@ -1079,10 +1079,10 @@ A register is `online` if its heartbeat is within 2 minutes; the server writes `
 
 | Route | PlatformAdmin | Owner/Admin | Manager | Cashier |
 |---|---|---|---|---|
-| GET `/organizations/{id}/customers?searchString=` (name or phone) | read | ✓ | selected store's organization | assigned register |
-| POST `/organizations/{id}/customers` | 403 | ✓ | ✓ | ✓ |
-| GET `/customers/{id}` | read | ✓ | ✓ | ✓ |
-| PUT `/customers/{id}` `{expectedRevision, name, phone, email, notes}` | 403 | ✓ | ✓ | 403 |
+| GET `/organizations/{id}/customers?searchString=` (name or phone) | any organization | ✓ | selected store's organization | assigned register |
+| POST `/organizations/{id}/customers` | any existing organization (404 if missing) | ✓ | ✓ | ✓ |
+| GET `/customers/{id}` | any organization | ✓ | ✓ | ✓ |
+| PUT `/customers/{id}` `{expectedRevision, name, phone, email, notes}` | customer's organization | ✓ | ✓ | 403 |
 | DELETE `/customers/{id}` body `{expectedRevision}` (soft delete) | 403 | ✓ | ✓ | 403 |
 
 ```json
@@ -1092,7 +1092,7 @@ POST /organizations/{org}/customers  {"name":"Ana Ruiz","phone":"+1 555-0100","e
 
 - `name` is 1–160 characters. `phone` matches `^\+?[0-9][0-9 ()-]{4,19}$` and is unique among the organization's non-deleted customers (409). `email` is validated and lowercased. `notes` is at most 1000 characters.
 - A deleted customer is hidden and returns 404, and the phone number becomes reusable.
-- Audit events record IDs only, never personal data.
+- Audit events record IDs only, never personal data. A PlatformAdmin write is audited with the platform actor and the **target** organization. Platform does not impersonate, change claims or need a selected store.
 - Quotes and drafts accept an optional `customerId` (400 if it isn't an active customer of the organization). The draft snapshots `customerName`, so completed sales and receipts keep the name after the customer is edited or deleted.
 
 ## Discounts at checkout (2026-12-15)

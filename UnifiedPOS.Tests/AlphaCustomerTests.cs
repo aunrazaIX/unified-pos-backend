@@ -36,13 +36,33 @@ public partial class AlphaWorkflowTests
     }
 
     [Fact]
-    public async Task PlatformReadsCustomersButCannotCreate()
+    public async Task PlatformCreatesAndUpdatesCustomersInExplicitTargetOrganizations()
     {
         using var f = await Fixture.Create();
-        var platform = await f.AddActor(UserRole.PlatformAdmin);
+        var orgA = f.Actor.OrganizationId;
+        var orgB = new Organization { Name = "Other retail", Currency = "PKR" };
+        f.Context.Add(orgB);
+        await f.Context.SaveChangesAsync();
+        var platform = await f.AddActor(UserRole.PlatformAdmin, true);
         var service = f.For(platform.User, platform.Session);
-        await AssertStatus(403, () => service.CreateCustomerAsync(f.Actor.OrganizationId, new() { Name = "Nope" }, Key(), default));
-        Assert.Empty(Assert.IsType<DataListResponse<CustomerView>>((await service.CustomersAsync(f.Actor.OrganizationId, new(), default)).data).Items);
+
+        var created = Assert.IsType<CustomerView>((await service.CreateCustomerAsync(orgA, new() { Name = "Ana", Phone = "+1 555-0100" }, Key(), default)).data);
+        Assert.Equal(orgA, created.OrganizationId);
+        Assert.Equal(orgA, (await f.Context.Set<Customer>().SingleAsync(x => x.Id == created.Id)).OrganizationId);
+        Assert.True(await f.Context.Set<AuditEvent>().AnyAsync(x => x.Action == "Alpha.Customer.Created" && x.ActorId == platform.User.Id && x.OrganizationId == orgA && x.EntityId == created.Id));
+
+        await AssertStatus(409, () => service.CreateCustomerAsync(orgA, new() { Name = "Dup", Phone = "+1 555-0100" }, Key(), default));
+        Assert.Equal(orgB.Id, Assert.IsType<CustomerView>((await service.CreateCustomerAsync(orgB.Id, new() { Name = "Ana B", Phone = "+1 555-0100" }, Key(), default)).data).OrganizationId);
+        await AssertStatus(404, () => service.CreateCustomerAsync(Guid.NewGuid(), new() { Name = "Nobody" }, Key(), default));
+
+        await AssertStatus(409, () => service.UpdateCustomerAsync(created.Id, new() { Name = "Ana R", ExpectedRevision = 5 }, Key(), default));
+        var updated = Assert.IsType<CustomerView>((await service.UpdateCustomerAsync(created.Id, new() { Name = "Ana R", Phone = "+1 555-0100", ExpectedRevision = 1 }, Key(), default)).data);
+        Assert.Equal((2L, orgA), (updated.Revision, updated.OrganizationId));
+        Assert.True(await f.Context.Set<AuditEvent>().AnyAsync(x => x.Action == "Alpha.Customer.Updated" && x.ActorId == platform.User.Id && x.OrganizationId == orgA));
+        await AssertStatus(403, () => service.DeleteCustomerAsync(created.Id, new() { ExpectedRevision = 2 }, Key(), default));
+
+        Assert.Equal(1, Assert.IsType<DataListResponse<CustomerView>>((await service.CustomersAsync(orgA, new(), default)).data).TotalCount);
+        await AssertStatus(403, () => f.Service.CreateCustomerAsync(orgB.Id, new() { Name = "Cross" }, Key(), default));
     }
 
     [Fact]
