@@ -52,9 +52,9 @@ IF NOT EXISTS (
     WHERE [MigrationId] = N'20261214202235_AlphaProductPricing'
 )
 BEGIN
-    UPDATE p SET p.PriceCents = CAST(ROUND(p.Price * 100, 0) AS bigint), p.Currency = o.Currency
+    EXEC(N'UPDATE p SET p.PriceCents = CAST(ROUND(p.Price * 100, 0) AS bigint), p.Currency = o.Currency
     FROM [Product] p INNER JOIN [Organization] o ON o.Id = p.OrganizationId
-    WHERE p.Price > 0 AND p.Price * 100 <= 10000000000;
+    WHERE p.Price > 0 AND p.Price * 100 <= 10000000000;');
 END;
 
 IF NOT EXISTS (
@@ -62,7 +62,7 @@ IF NOT EXISTS (
     WHERE [MigrationId] = N'20261214202235_AlphaProductPricing'
 )
 BEGIN
-    UPDATE [CheckoutDraftLine] SET [PriceSource] = 'override';
+    EXEC(N'UPDATE [CheckoutDraftLine] SET [PriceSource] = ''override'';');
 END;
 
 IF NOT EXISTS (

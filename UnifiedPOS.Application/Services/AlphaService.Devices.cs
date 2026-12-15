@@ -17,9 +17,22 @@ public sealed partial class AlphaService
     {
         var (register, _, _) = await CashierRegisterAsync(registerId, ct);
         var now = DateTime.UtcNow;
-        if (register.LastSeenAt is not DateTime seen || now - seen >= HeartbeatWriteInterval) register.LastSeenAt = now;
+        if (register.LastSeenAt is not DateTime seen || now - seen >= HeartbeatWriteInterval)
+        {
+            register.LastSeenAt = now;
+            await RecordOnlineIntervalAsync(register, now, ct);
+        }
         return new HeartbeatView(register.Id, register.LastSeenAt!.Value, true);
     }, ct));
+
+    // Extends the register's current interval, or starts a new one after a gap longer than the online window.
+    private async Task RecordOnlineIntervalAsync(Register register, DateTime now, CancellationToken ct)
+    {
+        var since = now - RegisterOnlineWindow;
+        var current = (await Repository.TrackedListAsync<RegisterOnlineInterval>(x => x.RegisterId == register.Id && x.LastSeenOn >= since, ct)).MaxBy(x => x.LastSeenOn);
+        if (current != null) { current.LastSeenOn = now; return; }
+        Repository.Add(new RegisterOnlineInterval { RegisterId = register.Id, StoreId = register.LocationId, StartedOn = now, LastSeenOn = now });
+    }
 
     public Task<ResponseMessage> SaveRegisterDevicesAsync(Guid storeId, Guid registerId, RegisterDevicesInput model, string key, CancellationToken ct) => MutateAsync("Alpha.Register.Devices", key, new { storeId, registerId, model }, async () =>
     {

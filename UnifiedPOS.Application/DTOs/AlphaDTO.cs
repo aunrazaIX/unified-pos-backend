@@ -73,6 +73,9 @@ public static class AlphaDTO
         [Range(0, 10000000000L)] public long? PriceCents { get; set; }
         [Required, RegularExpression("^(PKR|USD|EUR|GBP|AED|CAD|AUD)$")] public string Currency { get; set; } = "";
         public bool IsActive { get; set; } = true;
+        // Owner/Admin only. Omitted (null) keeps the current cost so older clients never erase it; clearCost removes it.
+        [Range(0, 10000000000L)] public long? CostCents { get; set; }
+        public bool ClearCost { get; set; }
     }
     public class StoreProductPriceInput
     {
@@ -154,7 +157,7 @@ public static class AlphaDTO
     public record AccountView(Guid Id, string Name, string UserName, UserRole Role, bool IsActive, Guid[] StoreIds, Guid[] RegisterIds);
     public record CategoryView(Guid Id, string Name);
     public record ProductView(Guid Id, Guid OrganizationId, Guid? StoreId, string Name, string Sku, string? Barcode, string Category, string Description, string SyncStatus, DateTime CreatedAt, string ReviewStatus = "not-required",
-        long? PriceCents = null, string? Currency = null, long Revision = 1, bool IsActive = true, long? StorePriceCents = null);
+        long? PriceCents = null, string? Currency = null, long Revision = 1, bool IsActive = true, long? StorePriceCents = null, long? CostCents = null);
     public record StoreProductPriceView(Guid StoreId, Guid ProductId, string Currency, long? CatalogPriceCents, long? StorePriceCents, long? EffectivePriceCents, long Revision);
     public record DraftLineView(Guid ProductId, string Name, string Sku, int Quantity, long UnitPriceCents, string PriceSource = "catalog", long? ServerPriceCents = null, string? PriceOverrideReason = null);
     public record QuoteLineView(Guid ProductId, int Quantity, long UnitPriceCents, long? ServerPriceCents, string PriceSource, long LineTotalCents);

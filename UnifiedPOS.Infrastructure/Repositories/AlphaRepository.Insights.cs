@@ -43,41 +43,138 @@ public sealed partial class AlphaRepository
         return new(lowCount, outCount);
     }
 
-    public async Task<List<SalesBucket>> SalesBucketsAsync(Expression<Func<CheckoutDraft, bool>> filter, string groupBy, CancellationToken ct)
+    private IQueryable<CheckoutDraft> ScopedSales(ReportScope scope) => context.Set<CheckoutDraft>().AsNoTracking().Where(x =>
+        x.OrganizationId == scope.OrganizationId && x.CompletedOn != null && x.DeletedOn == null && x.CompletedOn >= scope.From && x.CompletedOn < scope.To &&
+        (scope.StoreId == null || x.StoreId == scope.StoreId) && (scope.RegisterId == null || x.RegisterId == scope.RegisterId) && (scope.CashierId == null || x.CashierId == scope.CashierId));
+
+    private IQueryable<AlphaRefund> ScopedRefunds(ReportScope scope) => context.Set<AlphaRefund>().AsNoTracking().Where(x =>
+        x.OrganizationId == scope.OrganizationId && x.CreatedOn >= scope.From && x.CreatedOn < scope.To &&
+        (scope.StoreId == null || x.StoreId == scope.StoreId) && (scope.RegisterId == null || x.RegisterId == scope.RegisterId) && (scope.CashierId == null || x.SaleCashierId == scope.CashierId));
+
+    private sealed class SaleAggregate
     {
-        var sales = context.Set<CheckoutDraft>().AsNoTracking().Where(filter).Where(x => x.CompletedOn != null && x.DeletedOn == null);
-        switch (groupBy)
-        {
-            case "day":
-                return (await sales.GroupBy(x => new { x.Currency, Day = x.CompletedOn!.Value.Date })
-                    .Select(g => new { g.Key.Currency, g.Key.Day, Count = g.Count(), Total = g.Sum(x => x.TotalCents), Subtotal = g.Sum(x => x.SubtotalCents), Tax = g.Sum(x => x.TaxAmountCents), Cash = g.Sum(x => x.PlannedCashCents), Card = g.Sum(x => x.PlannedCardCents) })
-                    .ToListAsync(ct)).Select(x => new SalesBucket(x.Currency, x.Day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), x.Count, x.Total, x.Subtotal, x.Tax, x.Cash, x.Card)).ToList();
-            case "hour":
-                return (await sales.GroupBy(x => new { x.Currency, Day = x.CompletedOn!.Value.Date, x.CompletedOn!.Value.Hour })
-                    .Select(g => new { g.Key.Currency, g.Key.Day, g.Key.Hour, Count = g.Count(), Total = g.Sum(x => x.TotalCents), Subtotal = g.Sum(x => x.SubtotalCents), Tax = g.Sum(x => x.TaxAmountCents), Cash = g.Sum(x => x.PlannedCashCents), Card = g.Sum(x => x.PlannedCardCents) })
-                    .ToListAsync(ct)).Select(x => new SalesBucket(x.Currency, x.Day.AddHours(x.Hour).ToString("yyyy-MM-dd'T'HH':00Z'", CultureInfo.InvariantCulture), x.Count, x.Total, x.Subtotal, x.Tax, x.Cash, x.Card)).ToList();
-            case "store": return await IdBucketsAsync(sales.Select(x => new IdSale(x.StoreId, x.Currency, x.TotalCents, x.SubtotalCents, x.TaxAmountCents, x.PlannedCashCents, x.PlannedCardCents)), ct);
-            case "register": return await IdBucketsAsync(sales.Select(x => new IdSale(x.RegisterId, x.Currency, x.TotalCents, x.SubtotalCents, x.TaxAmountCents, x.PlannedCashCents, x.PlannedCardCents)), ct);
-            case "cashier": return await IdBucketsAsync(sales.Select(x => new IdSale(x.CashierId, x.Currency, x.TotalCents, x.SubtotalCents, x.TaxAmountCents, x.PlannedCashCents, x.PlannedCardCents)), ct);
-            case "category":
-                // Category rows carry pre-discount, pre-tax line amounts; tax and tenders are not allocated to lines.
-                var lines = from d in sales
-                            join l in context.Set<CheckoutDraftLine>().AsNoTracking() on d.Id equals l.CheckoutDraftId
-                            join p in context.Set<Product>().AsNoTracking() on l.ProductId equals p.Id
-                            select new { d.Id, d.Currency, p.CategoryId, Amount = l.UnitPriceCents * l.Quantity };
-                return (await lines.GroupBy(x => new { x.Currency, x.CategoryId })
-                    .Select(g => new { g.Key.Currency, g.Key.CategoryId, Count = g.Select(x => x.Id).Distinct().Count(), Total = g.Sum(x => x.Amount) })
-                    .ToListAsync(ct)).Select(x => new SalesBucket(x.Currency, x.CategoryId.ToString(), x.Count, x.Total, x.Total, 0, 0, 0)).ToList();
-            default: throw new ArgumentOutOfRangeException(nameof(groupBy));
-        }
+        public string Currency { get; set; } = "";
+        public Guid Id { get; set; }
+        public int Year { get; set; }
+        public int Month { get; set; }
+        public int Day { get; set; }
+        public int Hour { get; set; }
+        public int Quarter { get; set; }
+        public int Count { get; set; }
+        public long Total { get; set; }
+        public long Subtotal { get; set; }
+        public long Tax { get; set; }
+        public long Cash { get; set; }
+        public long Card { get; set; }
+        public long Discount { get; set; }
+        public int Discounted { get; set; }
+        public long Cost { get; set; }
+        public int Lines { get; set; }
+        public int Uncosted { get; set; }
+        public long Seconds { get; set; }
+        public int Timed { get; set; }
     }
 
-    private sealed record IdSale(Guid Id, string Currency, long Total, long Subtotal, long Tax, long Cash, long Card);
+    // Every grouping groups by plain columns or scalar expressions and projects into a member-initialized class, which SQL Server translates.
+    public async Task<List<SalesBucket>> SalesBucketsAsync(ReportScope scope, string grouping, CancellationToken ct)
+    {
+        var sales = ScopedSales(scope);
+        if (grouping == "category") return await CategoryBucketsAsync(sales, ct);
+        var useSlot = grouping == "slot";
+        var useId = grouping is "store" or "register" or "cashier";
+        var keyed = sales.Select(x => new
+        {
+            x.Currency,
+            // Non-entity groupings key on the organization column (constant within the scope) so every branch stays a uniqueidentifier.
+            Id = grouping == "store" ? x.StoreId : grouping == "register" ? x.RegisterId : grouping == "cashier" ? x.CashierId : x.OrganizationId,
+            Year = useSlot ? x.CompletedOn!.Value.Year : 0, Month = useSlot ? x.CompletedOn!.Value.Month : 0, Day = useSlot ? x.CompletedOn!.Value.Day : 0,
+            Hour = useSlot ? x.CompletedOn!.Value.Hour : 0, Quarter = useSlot ? x.CompletedOn!.Value.Minute / 15 : 0,
+            Sale = x
+        });
+        var rows = await keyed.GroupBy(x => new { x.Currency, x.Id, x.Year, x.Month, x.Day, x.Hour, x.Quarter }).Select(g => new SaleAggregate
+        {
+            Currency = g.Key.Currency, Id = g.Key.Id, Year = g.Key.Year, Month = g.Key.Month, Day = g.Key.Day, Hour = g.Key.Hour, Quarter = g.Key.Quarter, Count = g.Count(),
+            Total = g.Sum(x => x.Sale.TotalCents), Subtotal = g.Sum(x => x.Sale.SubtotalCents), Tax = g.Sum(x => x.Sale.TaxAmountCents),
+            Cash = g.Sum(x => x.Sale.PlannedCashCents), Card = g.Sum(x => x.Sale.PlannedCardCents),
+            Discount = g.Sum(x => x.Sale.DiscountCents), Discounted = g.Count(x => x.Sale.DiscountCents > 0),
+            Cost = g.Sum(x => x.Sale.CostCents), Lines = g.Sum(x => x.Sale.LineCount), Uncosted = g.Sum(x => x.Sale.UncostedLineCount),
+            Seconds = g.Sum(x => (long)(x.Sale.CheckoutSeconds ?? 0)), Timed = g.Count(x => x.Sale.CheckoutSeconds != null)
+        }).ToListAsync(ct);
+        return rows.Select(x => new SalesBucket(x.Currency, useSlot ? SlotKey(x.Year, x.Month, x.Day, x.Hour, x.Quarter) : useId ? x.Id.ToString() : "total", x.Count, x.Total, x.Subtotal, x.Tax, x.Cash, x.Card,
+            x.Discount, x.Discounted, x.Cost, x.Lines, x.Uncosted, x.Seconds, x.Timed)).ToList();
+    }
 
-    private static async Task<List<SalesBucket>> IdBucketsAsync(IQueryable<IdSale> sales, CancellationToken ct) =>
-        (await sales.GroupBy(x => new { x.Currency, x.Id })
-            .Select(g => new { g.Key.Currency, g.Key.Id, Count = g.Count(), Total = g.Sum(x => x.Total), Subtotal = g.Sum(x => x.Subtotal), Tax = g.Sum(x => x.Tax), Cash = g.Sum(x => x.Cash), Card = g.Sum(x => x.Card) })
-            .ToListAsync(ct)).Select(x => new SalesBucket(x.Currency, x.Id.ToString(), x.Count, x.Total, x.Subtotal, x.Tax, x.Cash, x.Card)).ToList();
+    // Category rows carry pre-discount, pre-tax line amounts; tax, tenders and sale-level discounts are not allocated to lines.
+    private async Task<List<SalesBucket>> CategoryBucketsAsync(IQueryable<CheckoutDraft> sales, CancellationToken ct)
+    {
+        var lines = from d in sales
+                    join l in context.Set<CheckoutDraftLine>().AsNoTracking() on d.Id equals l.CheckoutDraftId
+                    join p in context.Set<Product>().AsNoTracking() on l.ProductId equals p.Id
+                    select new { SaleId = d.Id, d.Currency, p.CategoryId, Amount = l.UnitPriceCents * l.Quantity, Cost = (l.UnitCostCents ?? 0) * l.Quantity, Uncosted = l.UnitCostCents == null ? 1 : 0 };
+        var rows = await lines.GroupBy(x => new { x.Currency, x.CategoryId }).Select(g => new SaleAggregate
+        {
+            Currency = g.Key.Currency, Id = g.Key.CategoryId, Count = g.Select(x => x.SaleId).Distinct().Count(), Total = g.Sum(x => x.Amount), Subtotal = g.Sum(x => x.Amount),
+            Cost = g.Sum(x => x.Cost), Lines = g.Count(), Uncosted = g.Sum(x => x.Uncosted)
+        }).ToListAsync(ct);
+        return rows.Select(x => new SalesBucket(x.Currency, x.Id.ToString(), x.Count, x.Total, x.Subtotal, 0, 0, 0, null, null, x.Cost, x.Lines, x.Uncosted, 0, 0)).ToList();
+    }
+
+    private sealed class RefundAggregate
+    {
+        public string Currency { get; set; } = "";
+        public Guid Id { get; set; }
+        public int Year { get; set; }
+        public int Month { get; set; }
+        public int Day { get; set; }
+        public int Hour { get; set; }
+        public int Quarter { get; set; }
+        public long Amount { get; set; }
+        public int Refunds { get; set; }
+        public int Voids { get; set; }
+    }
+
+    // Refunds and voids are reported when they happen, keyed like sales; cashier means the original sale's cashier.
+    public async Task<List<RefundBucket>> RefundBucketsAsync(ReportScope scope, string grouping, CancellationToken ct)
+    {
+        var refunds = ScopedRefunds(scope);
+        if (grouping == "category")
+        {
+            var lines = from r in refunds join l in context.Set<AlphaRefundLine>().AsNoTracking() on r.Id equals l.RefundId
+                        select new { r.Id, r.Currency, l.CategoryId, l.AmountCents, r.Kind };
+            var categories = await lines.GroupBy(x => new { x.Currency, x.CategoryId }).Select(g => new RefundAggregate
+            {
+                Currency = g.Key.Currency, Id = g.Key.CategoryId, Amount = g.Sum(x => x.AmountCents),
+                Refunds = g.Where(x => x.Kind == "refund").Select(x => x.Id).Distinct().Count(), Voids = g.Where(x => x.Kind == "void").Select(x => x.Id).Distinct().Count()
+            }).ToListAsync(ct);
+            return categories.Select(x => new RefundBucket(x.Currency, x.Id.ToString(), x.Amount, x.Refunds, x.Voids)).ToList();
+        }
+        var useSlot = grouping == "slot";
+        var useId = grouping is "store" or "register" or "cashier";
+        var rows = await refunds.Select(x => new
+        {
+            x.Currency,
+            Id = grouping == "store" ? x.StoreId : grouping == "register" ? x.RegisterId : grouping == "cashier" ? x.SaleCashierId : x.OrganizationId,
+            Year = useSlot ? x.CreatedOn.Year : 0, Month = useSlot ? x.CreatedOn.Month : 0, Day = useSlot ? x.CreatedOn.Day : 0,
+            Hour = useSlot ? x.CreatedOn.Hour : 0, Quarter = useSlot ? x.CreatedOn.Minute / 15 : 0,
+            x.AmountCents, x.Kind
+        }).GroupBy(x => new { x.Currency, x.Id, x.Year, x.Month, x.Day, x.Hour, x.Quarter }).Select(g => new RefundAggregate
+        {
+            Currency = g.Key.Currency, Id = g.Key.Id, Year = g.Key.Year, Month = g.Key.Month, Day = g.Key.Day, Hour = g.Key.Hour, Quarter = g.Key.Quarter, Amount = g.Sum(x => x.AmountCents),
+            Refunds = g.Count(x => x.Kind == "refund"), Voids = g.Count(x => x.Kind == "void")
+        }).ToListAsync(ct);
+        return rows.Select(x => new RefundBucket(x.Currency, useSlot ? SlotKey(x.Year, x.Month, x.Day, x.Hour, x.Quarter) : useId ? x.Id.ToString() : "total", x.Amount, x.Refunds, x.Voids)).ToList();
+    }
+
+    public Task<List<OnlineSpan>> OnlineSpansAsync(ReportScope scope, int limit, CancellationToken ct) =>
+        (from i in context.Set<RegisterOnlineInterval>().AsNoTracking()
+         join s in context.Set<Location>().AsNoTracking() on i.StoreId equals s.Id
+         where s.OrganizationId == scope.OrganizationId && i.LastSeenOn >= scope.From && i.StartedOn < scope.To &&
+               (scope.StoreId == null || i.StoreId == scope.StoreId) && (scope.RegisterId == null || i.RegisterId == scope.RegisterId)
+         orderby i.StartedOn, i.Id
+         select new OnlineSpan(i.RegisterId, i.StartedOn, i.LastSeenOn)).Take(limit).ToListAsync(ct);
+
+    private static string SlotKey(int year, int month, int day, int hour, int quarter) =>
+        new DateTime(year, month, day, hour, quarter * 15, 0, DateTimeKind.Utc).ToString("O", CultureInfo.InvariantCulture);
 
     public async Task<List<TopProductRow>> TopProductsAsync(Expression<Func<CheckoutDraft, bool>> filter, int limit, CancellationToken ct) =>
         (await (from d in context.Set<CheckoutDraft>().AsNoTracking().Where(filter).Where(x => x.CompletedOn != null && x.DeletedOn == null)

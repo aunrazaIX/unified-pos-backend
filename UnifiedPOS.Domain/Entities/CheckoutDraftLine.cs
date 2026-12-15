@@ -12,4 +12,6 @@ public class CheckoutDraftLine : Entity
     public long? ServerPriceCents { get; set; }
     public string PriceSource { get; set; } = "catalog";
     public string? PriceOverrideReason { get; set; }
+    // Product cost snapshotted at completion; null when the product had no cost.
+    public long? UnitCostCents { get; set; }
 }

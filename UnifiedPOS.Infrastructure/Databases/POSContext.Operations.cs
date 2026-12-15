@@ -65,7 +65,7 @@ public partial class POSContext
         stockMovement.Property(x => x.Reason).HasMaxLength(16);
         stockMovement.Property(x => x.Note).HasMaxLength(500);
         stockMovement.ToTable("StockMovement", t => t.HasCheckConstraint("CK_StockMovement_Values",
-            "[QuantityDelta] <> 0 AND [Reason] IN ('received','damaged','count','other','sale') AND (([Reason] = 'sale' AND [DraftId] IS NOT NULL AND [QuantityDelta] < 0) OR ([Reason] <> 'sale' AND [DraftId] IS NULL))"));
+            "[QuantityDelta] <> 0 AND [Reason] IN ('received','damaged','count','other','sale','refund','void') AND (([Reason] = 'sale' AND [DraftId] IS NOT NULL AND [QuantityDelta] < 0) OR ([Reason] IN ('refund','void') AND [DraftId] IS NOT NULL AND [QuantityDelta] > 0) OR ([Reason] NOT IN ('sale','refund','void') AND [DraftId] IS NULL))"));
         modelBuilder.Entity<StoreStock>().ToTable("StoreStock", t => t.HasCheckConstraint("CK_StoreStock_ReorderLevel", "[ReorderLevel] BETWEEN 0 AND 1000000"));
 
         modelBuilder.Entity<Register>().Property(x => x.ReceiptPrinter).HasMaxLength(100);
@@ -83,6 +83,48 @@ public partial class POSContext
         customer.ToTable("Customer", t => t.HasCheckConstraint("CK_Customer_Revision", "[Revision] > 0"));
         modelBuilder.Entity<CheckoutDraft>().HasOne<Customer>().WithMany().HasForeignKey(x => x.CustomerId);
         modelBuilder.Entity<CheckoutDraft>().ToTable(t => t.HasCheckConstraint("CK_CheckoutDraft_Discount", "[DiscountCents] >= 0"));
+        modelBuilder.Entity<Product>().ToTable(t => t.HasCheckConstraint("CK_Product_Cost", "[CostCents] IS NULL OR [CostCents] BETWEEN 0 AND 10000000000"));
+        modelBuilder.Entity<CheckoutDraftLine>().ToTable(t => t.HasCheckConstraint("CK_CheckoutDraftLine_Cost", "[UnitCostCents] IS NULL OR [UnitCostCents] >= 0"));
+        modelBuilder.Entity<CheckoutDraft>().ToTable(t => t.HasCheckConstraint("CK_CheckoutDraft_Reporting", "[CostCents] >= 0 AND [UncostedLineCount] >= 0 AND [LineCount] >= [UncostedLineCount] AND ([CheckoutSeconds] IS NULL OR [CheckoutSeconds] >= 0)"));
+        modelBuilder.Entity<CheckoutDraft>().HasIndex(x => new { x.OrganizationId, x.CompletedOn });
+
+        var refund = modelBuilder.Entity<AlphaRefund>();
+        refund.HasOne<CheckoutDraft>().WithMany().HasForeignKey(x => x.SaleId).OnDelete(DeleteBehavior.Restrict);
+        refund.HasOne<Location>().WithMany().HasForeignKey(x => new { x.StoreId, x.OrganizationId }).HasPrincipalKey(x => new { x.Id, x.OrganizationId }).OnDelete(DeleteBehavior.Restrict);
+        refund.HasOne<CashShift>().WithMany().HasForeignKey(x => x.ShiftId).OnDelete(DeleteBehavior.Restrict);
+        refund.Property(x => x.Kind).HasMaxLength(8);
+        refund.Property(x => x.Currency).HasMaxLength(3);
+        refund.Property(x => x.Method).HasMaxLength(16);
+        refund.Property(x => x.Reason).HasMaxLength(200);
+        refund.HasIndex(x => x.SaleId);
+        refund.HasIndex(x => new { x.OrganizationId, x.CreatedOn });
+        refund.ToTable("AlphaRefund", t => t.HasCheckConstraint("CK_AlphaRefund_Values", "[Kind] IN ('refund','void') AND [Method] IN ('cash','card-external') AND [AmountCents] > 0 AND [TaxCents] BETWEEN 0 AND [AmountCents] AND [ReceiptNumber] > 0"));
+        var refundLine = modelBuilder.Entity<AlphaRefundLine>();
+        refundLine.HasOne<AlphaRefund>().WithMany(x => x.Lines).HasForeignKey(x => x.RefundId).OnDelete(DeleteBehavior.Restrict);
+        refundLine.HasOne<CheckoutDraftLine>().WithMany().HasForeignKey(x => x.SaleLineId).OnDelete(DeleteBehavior.Restrict);
+        refundLine.Property(x => x.Name).HasMaxLength(160);
+        refundLine.Property(x => x.Sku).HasMaxLength(64);
+        refundLine.HasIndex(x => x.SaleLineId);
+        refundLine.ToTable("AlphaRefundLine", t => t.HasCheckConstraint("CK_AlphaRefundLine_Values", "[Quantity] > 0 AND [AmountCents] >= 0"));
+
+        var online = modelBuilder.Entity<RegisterOnlineInterval>();
+        // Heartbeat history is operational telemetry and goes with its register.
+        online.HasOne<Register>().WithMany().HasForeignKey(x => x.RegisterId).OnDelete(DeleteBehavior.Cascade);
+        online.HasIndex(x => new { x.RegisterId, x.LastSeenOn });
+        online.HasIndex(x => new { x.StoreId, x.LastSeenOn });
+        online.ToTable("RegisterOnlineInterval", t => t.HasCheckConstraint("CK_RegisterOnlineInterval_Range", "[LastSeenOn] >= [StartedOn]"));
+
+        var target = modelBuilder.Entity<RevenueTarget>();
+        target.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Restrict);
+        target.HasOne<Location>().WithMany().HasForeignKey(x => x.StoreId).OnDelete(DeleteBehavior.Restrict);
+        target.Property(x => x.Period).HasMaxLength(5);
+        target.Property(x => x.Currency).HasMaxLength(3);
+        target.Property(x => x.Revision).IsConcurrencyToken();
+        // One target per scope, period and currency; a filtered index keeps organization-wide targets unique too.
+        target.HasIndex(x => new { x.OrganizationId, x.StoreId, x.Period, x.PeriodStart, x.Currency }).IsUnique().HasFilter("[StoreId] IS NOT NULL");
+        target.HasIndex(x => new { x.OrganizationId, x.Period, x.PeriodStart, x.Currency }).IsUnique().HasFilter("[StoreId] IS NULL");
+        target.ToTable("RevenueTarget", t => t.HasCheckConstraint("CK_RevenueTarget_Values", "[Period] IN ('month','year') AND [TargetCents] BETWEEN 1 AND 10000000000 AND [Revision] > 0"));
+
         var applied = modelBuilder.Entity<CheckoutDraftDiscount>();
         applied.HasOne<CheckoutDraft>().WithMany(x => x.Discounts).HasForeignKey(x => x.CheckoutDraftId);
         applied.HasOne<DiscountConfiguration>().WithMany().HasForeignKey(x => x.DiscountId).OnDelete(DeleteBehavior.Restrict);

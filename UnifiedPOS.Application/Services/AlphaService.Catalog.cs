@@ -66,8 +66,11 @@ public sealed partial class AlphaService
             await StoreScopeAsync(OrgId, actor.Locations.Single().LocationId, false, ct);
         }
         var category = await Repository.FindAsync<Category>(x => x.Id == product.CategoryId && x.OrganizationId == product.OrganizationId, ct);
-        return MapProduct(product, category?.Name ?? "");
+        return WithCost(MapProduct(product, category?.Name ?? ""), product);
     }
+
+    // Unit cost is commercially sensitive: only administrators and managers see it.
+    private ProductView WithCost(ProductView view, Product product) => request.Role == UserRole.Cashier ? view : view with { CostCents = product.CostCents };
 
     public async Task<ResponseMessage> LookupProductAsync(Guid registerId, string code, CancellationToken ct)
     {

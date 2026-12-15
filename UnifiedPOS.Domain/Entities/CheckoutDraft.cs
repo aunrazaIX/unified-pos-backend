@@ -25,6 +25,11 @@ public class CheckoutDraft : Entity
     public string PaymentStatus { get; set; } = "not-processed";
     public long ChangeDueCents { get; set; }
     public long DiscountCents { get; set; }
+    // Reporting aggregates fixed at completion so reports sum them without per-line subqueries.
+    public long CostCents { get; set; }
+    public int UncostedLineCount { get; set; }
+    public int LineCount { get; set; }
+    public int? CheckoutSeconds { get; set; }
     public Guid? ShiftId { get; set; }
     public Guid? CustomerId { get; set; }
     public string? CustomerName { get; set; }

@@ -54,14 +54,15 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
 
             // Legacy decimal prices become authoritative minor units (all supported currencies have two minor digits).
             // A zero legacy price cannot be told apart from "never priced", so it stays unpriced.
+            // EXEC defers compilation so the idempotent script can reference columns added earlier in the same batch.
             migrationBuilder.Sql("""
-                UPDATE p SET p.PriceCents = CAST(ROUND(p.Price * 100, 0) AS bigint), p.Currency = o.Currency
+                EXEC(N'UPDATE p SET p.PriceCents = CAST(ROUND(p.Price * 100, 0) AS bigint), p.Currency = o.Currency
                 FROM [Product] p INNER JOIN [Organization] o ON o.Id = p.OrganizationId
-                WHERE p.Price > 0 AND p.Price * 100 <= 10000000000;
+                WHERE p.Price > 0 AND p.Price * 100 <= 10000000000;');
                 """);
 
             // Existing draft and completed-sale lines were hand-entered prices; record them honestly as overrides.
-            migrationBuilder.Sql("UPDATE [CheckoutDraftLine] SET [PriceSource] = 'override';");
+            migrationBuilder.Sql("EXEC(N'UPDATE [CheckoutDraftLine] SET [PriceSource] = ''override'';');");
 
             migrationBuilder.CreateTable(
                 name: "StoreProductPrice",

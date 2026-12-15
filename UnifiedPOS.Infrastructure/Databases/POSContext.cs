@@ -169,7 +169,7 @@ namespace UnifiedPOS.Infrastructure.Databases
             foreach (var entry in ChangeTracker.Entries<CashShift>().Where(e => e.State is EntityState.Modified or EntityState.Deleted))
                 if (entry.State == EntityState.Deleted || entry.OriginalValues.GetValue<DateTime?>(nameof(CashShift.ClosedOn)).HasValue)
                     throw new InvalidOperationException("Closed cash shifts are immutable.");
-            if (ChangeTracker.Entries<Entity>().Any(e => e.State == EntityState.Deleted && e.Entity is StockMovement or CashMovement or StoreDayClose or StoreDayCloseTotal))
+            if (ChangeTracker.Entries<Entity>().Any(e => e.State == EntityState.Deleted && e.Entity is StockMovement or CashMovement or StoreDayClose or StoreDayCloseTotal or AlphaRefund or AlphaRefundLine))
                 throw new InvalidOperationException("Cash movements and day closes are immutable.");
             foreach (var entry in ChangeTracker.Entries<CheckoutTender>().Where(e => e.State is EntityState.Added or EntityState.Deleted))
             {
@@ -192,7 +192,7 @@ namespace UnifiedPOS.Infrastructure.Databases
             }
             foreach (var entry in ChangeTracker.Entries<Entity>().Where(e => e.State == EntityState.Modified))
             {
-                if (entry.Entity is StockMovement or CashMovement or StoreDayClose or StoreDayCloseTotal or CheckoutTender or CheckoutQuote or AuditEvent or OutboxMessage or Operation or Payment or Refund or RefundLine or DayClose)
+                if (entry.Entity is AlphaRefund or AlphaRefundLine or StockMovement or CashMovement or StoreDayClose or StoreDayCloseTotal or CheckoutTender or CheckoutQuote or AuditEvent or OutboxMessage or Operation or Payment or Refund or RefundLine or DayClose)
                     throw new InvalidOperationException("Immutable records cannot be modified.");
                 entry.Entity.ModifiedOn = DateTime.UtcNow;
             }

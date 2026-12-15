@@ -101,9 +101,27 @@ public sealed partial class AlphaService
         if (counter == null) { counter = new StoreReceiptCounter { StoreId = store.Id }; Repository.Add(counter); }
         counter.LastNumber++;
         await DecrementStockAsync(draft, ct);
+        await SnapshotReportingAsync(draft, ct);
         draft.ShiftId = shift.Id;
         draft.ReceiptNumber = counter.LastNumber;
     }
+
+    // Cost is taken from the catalog at completion; a cost in another currency is unknown rather than converted.
+    private async Task SnapshotReportingAsync(CheckoutDraft draft, CancellationToken ct)
+    {
+        var ids = draft.Lines.Select(x => x.ProductId).ToArray();
+        var costs = (await Repository.ListAsync<Product, ProductCost>(x => ids.Contains(x.Id), x => new ProductCost(x.Id, x.CostCents, x.Currency), MaximumCartLines, ct))
+            .ToDictionary(x => x.Id);
+        foreach (var line in draft.Lines)
+            line.UnitCostCents = costs.TryGetValue(line.ProductId, out var cost) && cost.Currency == draft.Currency ? cost.CostCents : null;
+        draft.LineCount = draft.Lines.Count;
+        draft.UncostedLineCount = draft.Lines.Count(x => x.UnitCostCents == null);
+        draft.CostCents = draft.Lines.Where(x => x.UnitCostCents != null).Aggregate(0L, (sum, x) => checked(sum + checked(x.UnitCostCents!.Value * x.Quantity)));
+        // Drafts are created with their first lines, so creation time is when checkout started.
+        draft.CheckoutSeconds = (int)Math.Clamp((DateTime.UtcNow - draft.CreatedOn).TotalSeconds, 0, int.MaxValue);
+    }
+
+    private sealed record ProductCost(Guid Id, long? CostCents, string? Currency);
 
     private static TimeZoneInfo StoreTimeZone(Location store) =>
         TimeZoneInfo.TryFindSystemTimeZoneById(store.TimeZoneId, out var zone) ? zone : TimeZoneInfo.Utc;

@@ -27,6 +27,11 @@ public sealed partial class AlphaRepository
         await context.Set<CheckoutQuote>().Where(x => users.Contains(x.CashierId) || registers.Contains(x.RegisterId) || drafts.Contains(x.DraftId)).ExecuteDeleteAsync(ct);
         await context.Set<CheckoutDraftLine>().Where(x => drafts.Contains(x.CheckoutDraftId)).ExecuteDeleteAsync(ct);
         await context.Set<CheckoutTender>().Where(x => drafts.Contains(x.CheckoutDraftId)).ExecuteDeleteAsync(ct);
+        var refundIds = context.Set<AlphaRefund>().Where(x => x.OrganizationId == organizationId).Select(x => x.Id);
+        await context.Set<AlphaRefundLine>().Where(x => refundIds.Contains(x.RefundId)).ExecuteDeleteAsync(ct);
+        await context.Set<AlphaRefund>().Where(x => x.OrganizationId == organizationId).ExecuteDeleteAsync(ct);
+        await context.Set<RevenueTarget>().Where(x => x.OrganizationId == organizationId).ExecuteDeleteAsync(ct);
+        await context.Set<RegisterOnlineInterval>().Where(x => stores.Contains(x.StoreId)).ExecuteDeleteAsync(ct);
         await context.Set<CheckoutDraftDiscount>().Where(x => drafts.Contains(x.CheckoutDraftId)).ExecuteDeleteAsync(ct);
         await context.Set<DiscountApproval>().Where(x => x.OrganizationId == organizationId).ExecuteDeleteAsync(ct);
         await context.Set<DiscountConfiguration>().Where(x => x.OrganizationId == organizationId).ExecuteDeleteAsync(ct);

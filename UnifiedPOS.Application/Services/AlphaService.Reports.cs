@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Linq.Expressions;
 using UnifiedPOS.Application.Common;
 using UnifiedPOS.Domain.Entities;
@@ -20,8 +21,12 @@ public sealed partial class AlphaService
     public async Task<CsvFile> ExportSalesReportAsync(Guid organizationId, ReportQuery query, CancellationToken ct)
     {
         var report = await BuildSalesReportAsync(organizationId, query, ct);
-        var content = CsvExport.Build(["groupBy", "key", "label", "currency", "transactionCount", "totalCents", "subtotalCents", "taxCents", "cashCents", "cardCents", "averageBasketCents"],
-            report.Rows.Select(x => (IReadOnlyList<object?>)[report.GroupBy, x.Key, x.Label, x.Currency, x.TransactionCount, x.TotalCents, x.SubtotalCents, x.TaxCents, x.CashCents, x.CardCents, x.AverageBasketCents]));
+        // Totals follow the rows with key "total"; empty cells mean unknown (for example cost with uncosted lines).
+        var content = CsvExport.Build(["groupBy", "timeZoneId", "key", "label", "currency", "transactionCount", "totalCents", "subtotalCents", "taxCents", "cashCents", "cardCents", "averageBasketCents",
+                "discountCents", "discountedSalesCount", "costCents", "grossMarginCents", "costCoverageBasisPoints", "refundCents", "refundCount", "voidCount", "netSalesCents", "averageCheckoutSeconds", "activeRegisterMinutes"],
+            report.Rows.Concat(report.Totals).Select(x => (IReadOnlyList<object?>)[report.GroupBy, report.TimeZoneId, x.Key, x.Label, x.Currency, x.TransactionCount, x.TotalCents, x.SubtotalCents, x.TaxCents,
+                x.CashCents, x.CardCents, x.AverageBasketCents, x.DiscountCents, x.DiscountedSalesCount, x.CostCents, x.GrossMarginCents, x.CostCoverageBasisPoints, x.RefundCents,
+                x.RefundCount, x.VoidCount, x.NetSalesCents, x.AverageCheckoutSeconds, x.ActiveRegisterMinutes]));
         return new CsvFile(content, $"sales-{report.GroupBy}-{report.From:yyyyMMdd}-{report.To:yyyyMMdd}.csv");
     }
 
@@ -59,32 +64,102 @@ public sealed partial class AlphaService
         return ResponseMessage.Ok(await Repository.PlatformSummaryAsync(OrgId, DateTime.UtcNow.Date, page, ct));
     }
 
+    private const int MaximumOnlineSpans = 50_000;
+
     private async Task<SalesReportView> BuildSalesReportAsync(Guid organizationId, ReportQuery query, CancellationToken ct)
     {
         if (!ReportGroups.Contains(query.GroupBy)) throw PosException.Invalid("groupBy must be day, hour, store, register, cashier or category.");
-        var (filter, from, to) = await ReportFilterAsync(organizationId, query, ct);
-        var buckets = await Repository.SalesBucketsAsync(filter, query.GroupBy, ct);
-        var labels = query.GroupBy is "day" or "hour" ? [] : await Repository.NamesAsync(query.GroupBy, buckets.Select(x => Guid.Parse(x.Key)).Distinct().ToArray(), ct);
-        var rows = buckets.OrderBy(x => x.Key, StringComparer.Ordinal).ThenBy(x => x.Currency, StringComparer.Ordinal)
-            .Select(x => ReportRow(x.Key, labels.TryGetValue(Guid.TryParse(x.Key, out var id) ? id : Guid.Empty, out var label) ? label : x.Key, x)).ToArray();
-        var totals = (await Repository.CompletedTotalsAsync(filter, ct)).Select(x => ReportRow("total", "Total", new SalesBucket(x.Currency, "total", x.SalesCount, x.TotalCents,
-            checked(x.TotalCents - x.TaxCents), x.TaxCents, x.CashCents, x.CardCents))).ToArray();
-        return new SalesReportView(organizationId, from, to, query.GroupBy, rows, totals);
+        var scope = await ReportScopeAsync(organizationId, query, ct);
+        var zone = await ReportZoneAsync(scope, ct);
+        var timed = query.GroupBy is "day" or "hour";
+        var grouping = timed ? "slot" : query.GroupBy;
+        string Fold(string key) => timed ? LocalBucket(key, zone, query.GroupBy) : key;
+
+        var sales = (await Repository.SalesBucketsAsync(scope, grouping, ct)).GroupBy(x => (x.Currency, Key: Fold(x.Key))).ToDictionary(g => g.Key, g => Combine(g));
+        var refunds = (await Repository.RefundBucketsAsync(scope, grouping, ct)).GroupBy(x => (x.Currency, Key: Fold(x.Key)))
+            .ToDictionary(g => g.Key, g => new RefundBucket(g.Key.Currency, g.Key.Key, g.Sum(x => x.AmountCents), g.Sum(x => x.RefundCount), g.Sum(x => x.VoidCount)));
+        var minutes = query.GroupBy is "hour" or "register" ? await ActiveMinutesAsync(scope, zone, query.GroupBy, ct) : null;
+        var keys = sales.Keys.Union(refunds.Keys).ToArray();
+        var labels = timed ? new Dictionary<Guid, string>() : await Repository.NamesAsync(query.GroupBy, keys.Select(x => Guid.Parse(x.Key)).Distinct().ToArray(), ct);
+        var rows = keys.OrderBy(x => x.Key, StringComparer.Ordinal).ThenBy(x => x.Currency, StringComparer.Ordinal)
+            .Select(k => ReportRow(k.Key, timed ? k.Key : labels.GetValueOrDefault(Guid.Parse(k.Key), k.Key), k.Currency, sales.GetValueOrDefault(k), refunds.GetValueOrDefault(k),
+                minutes == null ? null : minutes.GetValueOrDefault(k.Key)))
+            .ToArray();
+        var totalSales = await Repository.SalesBucketsAsync(scope, "total", ct);
+        var totalRefunds = await Repository.RefundBucketsAsync(scope, "total", ct);
+        var totals = totalSales.Select(x => x.Currency).Union(totalRefunds.Select(x => x.Currency)).Order(StringComparer.Ordinal)
+            .Select(currency => ReportRow("total", "Total", currency, totalSales.SingleOrDefault(x => x.Currency == currency), totalRefunds.SingleOrDefault(x => x.Currency == currency),
+                minutes == null ? null : minutes.Values.Sum())).ToArray();
+        return new SalesReportView(organizationId, scope.From, scope.To, query.GroupBy, rows, totals, zone.Id);
+    }
+
+    private static SalesBucket Combine(IEnumerable<SalesBucket> buckets)
+    {
+        var items = buckets.ToArray();
+        var first = items[0];
+        return new(first.Currency, first.Key, items.Sum(x => x.TransactionCount), items.Sum(x => x.TotalCents), items.Sum(x => x.SubtotalCents), items.Sum(x => x.TaxCents),
+            items.Sum(x => x.CashCents), items.Sum(x => x.CardCents), items.All(x => x.DiscountCents.HasValue) ? items.Sum(x => x.DiscountCents) : null,
+            items.All(x => x.DiscountedSalesCount.HasValue) ? items.Sum(x => x.DiscountedSalesCount) : null, items.Sum(x => x.CostCents), items.Sum(x => x.LineCount),
+            items.Sum(x => x.UncostedLineCount), items.Sum(x => x.CheckoutSecondsTotal), items.Sum(x => x.TimedSalesCount));
+    }
+
+    // Day and hour buckets use the store's zone when the report is pinned to one store, otherwise UTC; the response names the zone.
+    private async Task<TimeZoneInfo> ReportZoneAsync(ReportScope scope, CancellationToken ct) => scope.StoreId is Guid storeId &&
+        await Repository.FindAsync<Location>(x => x.Id == storeId, ct) is { } store ? StoreTimeZone(store) : TimeZoneInfo.Utc;
+
+    private static string LocalBucket(string slotKey, TimeZoneInfo zone, string groupBy)
+    {
+        var local = TimeZoneInfo.ConvertTimeFromUtc(DateTime.Parse(slotKey, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal), zone);
+        return groupBy == "day" ? local.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : local.ToString("yyyy-MM-dd'T'HH':00'", CultureInfo.InvariantCulture);
+    }
+
+    // Online minutes come from heartbeat intervals clipped to the report range; register rows by register, hour rows by local hour.
+    private async Task<Dictionary<string, int>> ActiveMinutesAsync(ReportScope scope, TimeZoneInfo zone, string groupBy, CancellationToken ct)
+    {
+        var seconds = new Dictionary<string, double>();
+        foreach (var span in await Repository.OnlineSpansAsync(scope, MaximumOnlineSpans, ct))
+        {
+            var start = span.StartedOn < scope.From ? scope.From : span.StartedOn;
+            var end = span.LastSeenOn > scope.To ? scope.To : span.LastSeenOn;
+            if (end <= start) continue;
+            if (groupBy == "register") { seconds[span.RegisterId.ToString()] = seconds.GetValueOrDefault(span.RegisterId.ToString()) + (end - start).TotalSeconds; continue; }
+            for (var cursor = start; cursor < end;)
+            {
+                var hourEnd = new DateTime(cursor.Year, cursor.Month, cursor.Day, cursor.Hour, 0, 0, DateTimeKind.Utc).AddHours(1);
+                var sliceEnd = hourEnd < end ? hourEnd : end;
+                // Quarter-hour zones (for example UTC+5:45) need the slice's own local hour.
+                var key = LocalBucket(DateTime.SpecifyKind(cursor, DateTimeKind.Utc).ToString("O", CultureInfo.InvariantCulture), zone, "hour");
+                var localHourEnd = TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(DateTime.Parse(key, CultureInfo.InvariantCulture).AddHours(1), DateTimeKind.Unspecified), zone);
+                if (localHourEnd > cursor && localHourEnd < sliceEnd) sliceEnd = localHourEnd;
+                seconds[key] = seconds.GetValueOrDefault(key) + (sliceEnd - cursor).TotalSeconds;
+                cursor = sliceEnd;
+            }
+        }
+        return seconds.ToDictionary(x => x.Key, x => (int)(x.Value / 60));
     }
 
     private async Task<TopProductsView> BuildTopProductsAsync(Guid organizationId, ReportQuery query, CancellationToken ct)
     {
         if (query.Limit is < 1 or > 50) throw PosException.Invalid("limit must be 1–50.");
-        var (filter, from, to) = await ReportFilterAsync(organizationId, query, ct);
-        return new TopProductsView(organizationId, from, to, (await Repository.TopProductsAsync(filter, query.Limit, ct)).ToArray());
+        var scope = await ReportScopeAsync(organizationId, query, ct);
+        return new TopProductsView(organizationId, scope.From, scope.To, (await Repository.TopProductsAsync(SaleFilter(scope), query.Limit, ct)).ToArray());
     }
 
     // Owner/Admin and Platform report on the organization; a Manager is pinned to the selected store; Cashiers have no reports.
-    private async Task<(Expression<Func<CheckoutDraft, bool>> Filter, DateTime From, DateTime To)> ReportFilterAsync(Guid organizationId, ReportQuery query, CancellationToken ct)
+    private async Task<ReportScope> ReportScopeAsync(Guid organizationId, ReportQuery query, CancellationToken ct)
+    {
+        var storeId = await ReportStoreAsync(organizationId, query.StoreId, ct);
+        if (query.From is not DateTime fromValue || query.To is not DateTime toValue) throw PosException.Invalid("from and to are required ISO-8601 instants.");
+        var from = Utc(fromValue); var to = Utc(toValue);
+        if (from >= to || to - from > TimeSpan.FromDays(MaximumReportDays)) throw PosException.Invalid("from must be before to, and the range at most 366 days.");
+        return new ReportScope(organizationId, storeId, query.RegisterId, query.CashierId, from, to);
+    }
+
+    private async Task<Guid?> ReportStoreAsync(Guid organizationId, Guid? requestedStoreId, CancellationToken ct)
     {
         await OrganizationScopeAsync(organizationId, ct);
         if (request.Role == UserRole.Cashier) throw PosException.Forbidden();
-        var storeId = query.StoreId;
+        var storeId = requestedStoreId;
         if (request.Role == UserRole.Manager)
         {
             var selected = await SelectedStoreAsync(ct);
@@ -92,13 +167,12 @@ public sealed partial class AlphaService
             storeId = selected;
         }
         if (storeId.HasValue) await StoreScopeAsync(organizationId, storeId.Value, false, ct);
-        if (query.From is not DateTime fromValue || query.To is not DateTime toValue) throw PosException.Invalid("from and to are required ISO-8601 instants.");
-        var from = Utc(fromValue); var to = Utc(toValue);
-        if (from >= to || to - from > TimeSpan.FromDays(MaximumReportDays)) throw PosException.Invalid("from must be before to, and the range at most 366 days.");
-        var registerId = query.RegisterId; var cashierId = query.CashierId;
-        return (x => x.OrganizationId == organizationId && (storeId == null || x.StoreId == storeId) && (registerId == null || x.RegisterId == registerId) &&
-            (cashierId == null || x.CashierId == cashierId) && x.CompletedOn >= from && x.CompletedOn < to, from, to);
+        return storeId;
     }
+
+    private static Expression<Func<CheckoutDraft, bool>> SaleFilter(ReportScope scope) => x => x.OrganizationId == scope.OrganizationId &&
+        (scope.StoreId == null || x.StoreId == scope.StoreId) && (scope.RegisterId == null || x.RegisterId == scope.RegisterId) &&
+        (scope.CashierId == null || x.CashierId == scope.CashierId) && x.CompletedOn >= scope.From && x.CompletedOn < scope.To;
 
     private static DateTime Utc(DateTime value) => value.Kind switch
     {
@@ -107,6 +181,18 @@ public sealed partial class AlphaService
         _ => DateTime.SpecifyKind(value, DateTimeKind.Utc)
     };
 
-    private static SalesReportRow ReportRow(string key, string label, SalesBucket x) => new(key, label, x.Currency, x.TransactionCount, x.TotalCents, x.SubtotalCents, x.TaxCents,
-        x.CashCents, x.CardCents, x.TransactionCount == 0 ? 0 : x.TotalCents / x.TransactionCount);
+    private static SalesReportRow ReportRow(string key, string label, string currency, SalesBucket? sale, RefundBucket? refund, int? activeMinutes)
+    {
+        var count = sale?.TransactionCount ?? 0;
+        var total = sale?.TotalCents ?? 0;
+        var lines = sale?.LineCount ?? 0;
+        var costed = lines > 0 && sale!.UncostedLineCount == 0;
+        var refunded = refund?.AmountCents ?? 0;
+        return new(key, label, currency, count, total, sale?.SubtotalCents ?? 0, sale?.TaxCents ?? 0, sale?.CashCents ?? 0, sale?.CardCents ?? 0, count == 0 ? 0 : total / count,
+            sale == null ? 0 : sale.DiscountCents, sale == null ? 0 : sale.DiscountedSalesCount,
+            costed ? sale!.CostCents : null, costed ? checked(sale!.SubtotalCents - sale.CostCents) : null,
+            lines == 0 ? null : (int)((long)(lines - sale!.UncostedLineCount) * 10_000 / lines),
+            refunded, refund?.RefundCount ?? 0, refund?.VoidCount ?? 0, checked(total - refunded),
+            sale is { TimedSalesCount: > 0 } ? (int)(sale.CheckoutSecondsTotal / sale.TimedSalesCount) : null, activeMinutes);
+    }
 }

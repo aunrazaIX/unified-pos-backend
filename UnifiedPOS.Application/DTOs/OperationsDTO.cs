@@ -59,5 +59,35 @@ public static class OperationsDTO
 
     // Aggregates projected by the repository.
     public record ShiftSales(Guid ShiftId, int SalesCount, long CashSalesCents);
+    public class RefundLineInput
+    {
+        public Guid LineId { get; set; }
+        [Range(1, 999)] public int Quantity { get; set; }
+    }
+    public class RefundInput
+    {
+        // The sale's refund revision: the number of refunds and voids already recorded (0 initially).
+        [Range(0, long.MaxValue)] public long ExpectedRevision { get; set; }
+        [Required, MaxLength(100)] public RefundLineInput[] Lines { get; set; } = [];
+        [Required, StringLength(200, MinimumLength = 3)] public string Reason { get; set; } = "";
+        [Required, RegularExpression("^(cash|card-external)$")] public string Method { get; set; } = "cash";
+        // Register whose open drawer pays a cash refund; defaults to the sale's register.
+        public Guid? RegisterId { get; set; }
+    }
+    public class VoidInput
+    {
+        [Range(0, long.MaxValue)] public long ExpectedRevision { get; set; }
+        [Required, StringLength(200, MinimumLength = 3)] public string Reason { get; set; } = "";
+        [Required, RegularExpression("^(cash|card-external)$")] public string Method { get; set; } = "cash";
+        public Guid? RegisterId { get; set; }
+    }
+    public record RefundLineView(Guid SaleLineId, Guid ProductId, string Name, string Sku, int Quantity, long AmountCents);
+    public record RefundView(Guid Id, Guid SaleId, string Kind, string Currency, long AmountCents, long TaxCents, string Method, Guid? ShiftId, long ReceiptNumber,
+        string Reason, Guid ActorId, DateTime CreatedAt, RefundLineView[] Lines);
+    public record RefundableLineView(Guid LineId, Guid ProductId, string Name, string Sku, int SoldQuantity, int RefundedQuantity, int RefundableQuantity);
+    public record SaleRefundsView(Guid SaleId, string Currency, long TotalCents, long RefundedCents, long RefundableCents, long Revision, bool Voided,
+        RefundableLineView[] Lines, RefundView[] Refunds);
+    public record RefundReceiptView(Guid RefundId, string Kind, long ReceiptNumber, Guid SaleId, long? SaleReceiptNumber, ReceiptStoreView Store, DateTime CreatedAt,
+        string TimeZoneId, string Currency, RefundLineView[] Lines, long AmountCents, long TaxCents, string Method, string Reason, string Notice);
     public record CurrencyTotals(string Currency, int SalesCount, long TotalCents, long TaxCents, long CashCents, long CardCents);
 }

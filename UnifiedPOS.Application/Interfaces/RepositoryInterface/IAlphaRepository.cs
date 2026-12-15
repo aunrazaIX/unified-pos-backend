@@ -32,7 +32,9 @@ public interface IAlphaRepository
     Task<List<T>> TrackedListAsync<T>(Expression<Func<T, bool>> filter, CancellationToken ct) where T : Entity;
     Task<DataListResponse<StockView>> StockAsync(Guid organizationId, Guid storeId, string? search, bool lowStockOnly, Pagination page, CancellationToken ct);
     Task<StockCounts> StockCountsAsync(Guid organizationId, Guid? storeId, CancellationToken ct);
-    Task<List<SalesBucket>> SalesBucketsAsync(Expression<Func<CheckoutDraft, bool>> filter, string groupBy, CancellationToken ct);
+    Task<List<SalesBucket>> SalesBucketsAsync(ReportScope scope, string grouping, CancellationToken ct);
+    Task<List<RefundBucket>> RefundBucketsAsync(ReportScope scope, string grouping, CancellationToken ct);
+    Task<List<OnlineSpan>> OnlineSpansAsync(ReportScope scope, int limit, CancellationToken ct);
     Task<List<TopProductRow>> TopProductsAsync(Expression<Func<CheckoutDraft, bool>> filter, int limit, CancellationToken ct);
     Task<Dictionary<Guid, string>> NamesAsync(string kind, Guid[] ids, CancellationToken ct);
     Task<DataListResponse<PlatformOrganizationSummary>> PlatformSummaryAsync(Guid excludedOrganizationId, DateTime dayStartUtc, Pagination page, CancellationToken ct);

@@ -40,8 +40,11 @@ public static class InsightsDTO
         [RegularExpression("^(day|hour|store|register|cashier|category)$")] public string GroupBy { get; set; } = "day";
         [Range(1, 50)] public int Limit { get; set; } = 10;
     }
-    public record SalesReportRow(string Key, string Label, string Currency, int TransactionCount, long TotalCents, long SubtotalCents, long TaxCents, long CashCents, long CardCents, long AverageBasketCents);
-    public record SalesReportView(Guid OrganizationId, DateTime From, DateTime To, string GroupBy, SalesReportRow[] Rows, SalesReportRow[] Totals);
+    // Null means unknown or not applicable for this grouping, never zero by assumption.
+    public record SalesReportRow(string Key, string Label, string Currency, int TransactionCount, long TotalCents, long SubtotalCents, long TaxCents, long CashCents, long CardCents, long AverageBasketCents,
+        long? DiscountCents = null, int? DiscountedSalesCount = null, long? CostCents = null, long? GrossMarginCents = null, int? CostCoverageBasisPoints = null,
+        long RefundCents = 0, int RefundCount = 0, int VoidCount = 0, long NetSalesCents = 0, int? AverageCheckoutSeconds = null, int? ActiveRegisterMinutes = null);
+    public record SalesReportView(Guid OrganizationId, DateTime From, DateTime To, string GroupBy, SalesReportRow[] Rows, SalesReportRow[] Totals, string TimeZoneId = "UTC");
     public record TopProductRow(Guid ProductId, string Name, string Sku, string Currency, long Quantity, long AmountCents);
     public record TopProductsView(Guid OrganizationId, DateTime From, DateTime To, TopProductRow[] Rows);
     public record CurrencyAmount(string Currency, int Count, long TotalCents);
@@ -63,6 +66,11 @@ public static class InsightsDTO
     public record AuditEventView(Guid Id, string Action, Guid EntityId, Guid? StoreId, Guid ActorId, string ActorName, string? Reason, DateTime CreatedAt);
 
     // Raw aggregates projected by the repository before labels are attached.
-    public record SalesBucket(string Currency, string Key, int TransactionCount, long TotalCents, long SubtotalCents, long TaxCents, long CashCents, long CardCents);
+    public record ReportScope(Guid OrganizationId, Guid? StoreId, Guid? RegisterId, Guid? CashierId, DateTime From, DateTime To);
+    // Sales grouping keys: "slot" (UTC quarter-hour start), store, register, cashier, category or total.
+    public record SalesBucket(string Currency, string Key, int TransactionCount, long TotalCents, long SubtotalCents, long TaxCents, long CashCents, long CardCents,
+        long? DiscountCents, int? DiscountedSalesCount, long CostCents, int LineCount, int UncostedLineCount, long CheckoutSecondsTotal, int TimedSalesCount);
+    public record RefundBucket(string Currency, string Key, long AmountCents, int RefundCount, int VoidCount);
+    public record OnlineSpan(Guid RegisterId, DateTime StartedOn, DateTime LastSeenOn);
     public record StockCounts(int Low, int Out);
 }

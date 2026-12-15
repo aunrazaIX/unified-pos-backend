@@ -17,6 +17,8 @@ namespace UnifiedPOS.Domain.Entities
         public decimal Price { get; set; }
         // Authoritative alpha catalog price in Currency minor units; null means not yet priced.
         public long? PriceCents { get; set; }
+        // Organization-level unit cost in the price currency; null when unknown.
+        public long? CostCents { get; set; }
         public string? Currency { get; set; }
         public long Revision { get; set; } = 1;
         public bool IsTaxable { get; set; } = true;

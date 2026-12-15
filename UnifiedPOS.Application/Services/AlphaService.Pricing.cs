@@ -40,6 +40,14 @@ public sealed partial class AlphaService
         if (category == null) { category = new Category { OrganizationId = product.OrganizationId, Name = categoryName }; Repository.Add(category); }
 
         var priceChanged = product.PriceCents != model.PriceCents || product.Currency != model.Currency;
+        if (model.ClearCost && model.CostCents.HasValue) throw PosException.Invalid("Send either costCents or clearCost, not both.");
+        var cost = model.ClearCost ? null : model.CostCents ?? product.CostCents;
+        if (cost != product.CostCents)
+        {
+            if (!OrganizationAdmin) throw PosException.Forbidden();
+            product.CostCents = cost;
+            AuditOrganization(product.OrganizationId, "Alpha.Product.CostChanged", id, product.SubmittedAtLocationId);
+        }
         product.Name = name;
         product.Description = description;
         product.CategoryId = category.Id;
@@ -49,7 +57,7 @@ public sealed partial class AlphaService
         product.Revision++;
         product.ModifiedOn = DateTime.UtcNow;
         AuditOrganization(product.OrganizationId, priceChanged ? "Alpha.Product.UpdatedWithPrice" : "Alpha.Product.Updated", id, product.SubmittedAtLocationId);
-        return MapProduct(product, category.Name);
+        return WithCost(MapProduct(product, category.Name), product);
     }, ct);
 
     public async Task<ResponseMessage> StoreProductPriceAsync(Guid storeId, Guid productId, CancellationToken ct)
