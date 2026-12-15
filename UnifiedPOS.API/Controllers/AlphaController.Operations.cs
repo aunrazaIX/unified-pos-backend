@@ -7,10 +7,6 @@ namespace UnifiedPOS.API.Controllers;
 
 public sealed partial class AlphaController
 {
-    [EndpointDescription("Open the register's cash drawer. Cashier assigned to the register only. One open shift per register; currency is the organization currency.")]
-    [ProducesResponseType(typeof(Envelope<ShiftView>), 200)]
-    [HttpPost("registers/{registerId:guid}/shifts")] public Task<ResponseMessage> OpenShift(Guid registerId, OpenShiftInput model, [FromHeader(Name = "Idempotency-Key")] string key, CancellationToken ct) => service.OpenShiftAsync(registerId, model, key, ct);
-
     [EndpointDescription("The register's open shift with live expected cash, or data null when none is open.")]
     [ProducesResponseType(typeof(Envelope<ShiftView>), 200)]
     [HttpGet("registers/{registerId:guid}/shifts/current")] public Task<ResponseMessage> CurrentShift(Guid registerId, CancellationToken ct) => service.CurrentShiftAsync(registerId, ct);
@@ -29,11 +25,7 @@ public sealed partial class AlphaController
     [ProducesResponseType(typeof(Envelope<ShiftView>), 200)]
     [HttpPost("shifts/{id:guid}/cash-movements")] public Task<ResponseMessage> AddCashMovement(Guid id, CashMovementInput model, [FromHeader(Name = "Idempotency-Key")] string key, CancellationToken ct) => service.AddCashMovementAsync(id, model, key, ct);
 
-    [EndpointDescription("Close the shift: server snapshots expected cash, counted cash and variance. Assigned cashier, selected-store Manager or Owner/Admin. Closed shifts are immutable.")]
-    [ProducesResponseType(typeof(Envelope<ShiftView>), 200)]
-    [HttpPost("shifts/{id:guid}/close")] public Task<ResponseMessage> CloseShift(Guid id, CloseShiftInput model, [FromHeader(Name = "Idempotency-Key")] string key, CancellationToken ct) => service.CloseShiftAsync(id, model, key, ct);
-
-    [EndpointDescription("Z report for one store business day in the store time zone. Owner/Admin or selected-store Manager. Requires every shift closed; one close per day; totals per currency; immutable.")]
+    [EndpointDescription("Z report for one store business day in the store time zone. Owner/Admin or selected-store Manager. One close per day; totals per currency; immutable.")]
     [ProducesResponseType(typeof(Envelope<DayCloseView>), 200)]
     [HttpPost("stores/{storeId:guid}/day-closes")] public Task<ResponseMessage> CreateDayClose(Guid storeId, DayCloseInput model, [FromHeader(Name = "Idempotency-Key")] string key, CancellationToken ct) => service.CreateDayCloseAsync(storeId, model, key, ct);
 

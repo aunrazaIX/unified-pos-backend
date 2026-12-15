@@ -31,23 +31,24 @@ public partial class AlphaWorkflowTests
         Assert.Equal(StockRules.InStock, reorder.Status);
 
         await CompleteCashSaleAsync(f);
-        var low = Assert.Single(Assert.IsType<DataListResponse<StockView>>((await f.Service.StockAsync(f.Store.Id, new() { LowStockOnly = true }, new(), default)).data).Items);
-        Assert.Equal((3m, StockRules.Low), (low.OnHand, low.Status));
+        Assert.Empty(Assert.IsType<DataListResponse<StockView>>((await f.Service.StockAsync(f.Store.Id, new() { LowStockOnly = true }, new(), default)).data).Items);
+        var stock = Assert.Single(Assert.IsType<DataListResponse<StockView>>((await f.Service.StockAsync(f.Store.Id, new(), new(), default)).data).Items);
+        Assert.Equal((5m, StockRules.InStock), (stock.OnHand, stock.Status));
         var movements = Assert.IsType<DataListResponse<StockMovementView>>((await manager.StockMovementsAsync(f.Store.Id, new() { ProductId = f.Product.Id }, new(), default)).data);
-        Assert.Equal([AlphaService.SaleStockReason, "received"], movements.Items.Select(x => x.Reason));
+        Assert.Equal(["received"], movements.Items.Select(x => x.Reason));
         await AssertStatus(403, () => f.Service.StockMovementsAsync(f.Store.Id, new(), new(), default));
         Assert.True(await f.Context.Set<AuditEvent>().AnyAsync(x => x.Action == "Alpha.Stock.Adjusted" && x.Reason == "received"));
     }
 
     [Fact]
-    public async Task SalesMayDriveStockNegativeAndCatalogSummaryCountsIt()
+    public async Task SalesLeaveLocalStockUntracked()
     {
         using var f = await Fixture.Create();
         await CompleteCashSaleAsync(f);
         var admin = await f.AddActor(UserRole.Admin);
         var summary = Assert.IsType<CatalogSummaryView>((await f.For(admin.User, admin.Session).CatalogSummaryAsync(f.Actor.OrganizationId, null, default)).data);
-        Assert.Equal((1, 1, 0, 0, 0, 1), (summary.TotalProducts, summary.PendingProducts, summary.SyncedProducts, summary.UnpricedProducts, summary.LowStockProducts, summary.OutOfStockProducts));
-        Assert.Equal(StockRules.OutOfStock, Assert.Single(Assert.IsType<DataListResponse<StockView>>((await f.Service.StockAsync(f.Store.Id, new(), new(), default)).data).Items).Status);
+        Assert.Equal((1, 1, 0, 0, 0, 0), (summary.TotalProducts, summary.PendingProducts, summary.SyncedProducts, summary.UnpricedProducts, summary.LowStockProducts, summary.OutOfStockProducts));
+        Assert.Equal(StockRules.Untracked, Assert.Single(Assert.IsType<DataListResponse<StockView>>((await f.Service.StockAsync(f.Store.Id, new(), new(), default)).data).Items).Status);
     }
 
     [Fact]

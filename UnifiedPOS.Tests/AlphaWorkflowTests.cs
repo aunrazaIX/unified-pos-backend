@@ -88,9 +88,8 @@ public partial class AlphaWorkflowTests
         Assert.Equal(1, await f.Context.Set<CheckoutDraft>().CountAsync());
         Assert.Equal(0, await f.Context.Set<Sale>().CountAsync());
         Assert.Equal(0, await f.Context.Set<Payment>().CountAsync());
-        // Completion decrements stock exactly once, even when retried with a new key.
-        Assert.Equal(-2m, (await f.Context.Set<StoreStock>().SingleAsync()).Quantity);
-        Assert.Equal(id, (await f.Context.Set<StockMovement>().SingleAsync()).DraftId);
+        Assert.False(await f.Context.Set<StoreStock>().AnyAsync());
+        Assert.False(await f.Context.Set<StockMovement>().AnyAsync());
         await AssertStatus(409, () => f.Service.SaveDraftAsync(id, f.Input(), Key(), default));
         await AssertStatus(409, () => f.Service.DeleteDraftAsync(id, input, Key(), default));
         var drafts = Assert.IsType<DataListResponse<DraftView>>((await f.Service.DraftsAsync(f.Actor.OrganizationId, null, false, new(), default)).data);

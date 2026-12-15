@@ -71,26 +71,6 @@ public sealed partial class AlphaService
         return ResponseMessage.Ok(new CatalogSummaryView(organizationId, storeId, total, pending, total - pending, unpriced, stock.Low, stock.Out));
     }
 
-    // Completion decrements store stock for every line in the same transaction; sales may take stock negative.
-    private async Task DecrementStockAsync(CheckoutDraft draft, CancellationToken ct)
-    {
-        var ids = draft.Lines.Select(x => x.ProductId).ToArray();
-        var rows = (await Repository.TrackedListAsync<StoreStock>(x => x.LocationId == draft.StoreId && ids.Contains(x.ProductId), ct)).ToDictionary(x => x.ProductId);
-        foreach (var line in draft.Lines)
-        {
-            if (!rows.TryGetValue(line.ProductId, out var stock))
-            {
-                stock = new StoreStock { LocationId = draft.StoreId, ProductId = line.ProductId };
-                Repository.Add(stock);
-                rows[line.ProductId] = stock;
-            }
-            stock.Quantity -= line.Quantity;
-            stock.ModifiedOn = DateTime.UtcNow;
-            Repository.Add(new StockMovement { OrganizationId = draft.OrganizationId, StoreId = draft.StoreId, ProductId = line.ProductId, QuantityDelta = -line.Quantity,
-                ResultingOnHand = stock.Quantity, Reason = SaleStockReason, ActorId = ActorId, DraftId = draft.Id });
-        }
-    }
-
     private async Task<Location> StockAdministrationStoreAsync(Guid storeId, CancellationToken ct)
     {
         var store = await Repository.FindAsync<Location>(x => x.Id == storeId, ct) ?? throw PosException.Missing();

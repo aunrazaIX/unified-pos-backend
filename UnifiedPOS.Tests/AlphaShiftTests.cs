@@ -41,25 +41,25 @@ public partial class AlphaWorkflowTests
     }
 
     [Fact]
-    public async Task ExpectedCashCombinesFloatCashSalesAndMovementsAndCloseSnapshotsVariance()
+    public async Task CashSalesDoNotDependOnOrAffectShifts()
     {
         using var f = await Fixture.Create();
         await CloseFixtureShiftAsync(f);
         var shift = Assert.IsType<ShiftView>((await f.Service.OpenShiftAsync(f.Register.Id, new() { OpeningFloatCents = 1000 }, Key(), default)).data);
         var sale = await CompleteCashSaleAsync(f, received: 300);
-        Assert.Equal(shift.Id, sale.ShiftId);
+        Assert.Null(sale.ShiftId);
 
         shift = Assert.IsType<ShiftView>((await f.Service.AddCashMovementAsync(shift.Id, new() { ExpectedRevision = 1, Type = AlphaService.PayInMovement, AmountCents = 100, Reason = "Float top-up" }, Key(), default)).data);
         await AssertStatus(409, () => f.Service.AddCashMovementAsync(shift.Id, new() { ExpectedRevision = 1, Type = AlphaService.DropMovement, AmountCents = 1, Reason = "Stale" }, Key(), default));
         await AssertStatus(409, () => f.Service.AddCashMovementAsync(shift.Id, new() { ExpectedRevision = 2, Type = AlphaService.PayOutMovement, AmountCents = 1351, Reason = "Too much" }, Key(), default));
         shift = Assert.IsType<ShiftView>((await f.Service.AddCashMovementAsync(shift.Id, new() { ExpectedRevision = 2, Type = AlphaService.DropMovement, AmountCents = 200, Reason = "Safe drop" }, Key(), default)).data);
-        Assert.Equal((1, 250L, 1150L), (shift.SalesCount, shift.CashSalesCents, shift.ExpectedCashCents));
+        Assert.Equal((0, 0L, 900L), (shift.SalesCount, shift.CashSalesCents, shift.ExpectedCashCents));
 
         var closed = Assert.IsType<ShiftView>((await f.Service.CloseShiftAsync(shift.Id, new() { ExpectedRevision = shift.Revision, CountedCashCents = 1140, Note = "Short" }, Key(), default)).data);
-        Assert.Equal(("closed", 1150L, 1140L, -10L), (closed.Status, closed.ExpectedCashCents, closed.CountedCashCents, closed.VarianceCents));
+        Assert.Equal(("closed", 900L, 1140L, 240L), (closed.Status, closed.ExpectedCashCents, closed.CountedCashCents, closed.VarianceCents));
         await AssertStatus(409, () => f.Service.AddCashMovementAsync(shift.Id, new() { ExpectedRevision = closed.Revision, Type = AlphaService.PayInMovement, AmountCents = 1, Reason = "Late" }, Key(), default));
-        var draft = await SavedDraftAsync(f);
-        await AssertStatus(409, () => f.Service.CompleteDraftAsync(draft, new() { ExpectedRevision = 1 }, Key(), default));
+        var withoutShift = await CompleteCashSaleAsync(f);
+        Assert.Null(withoutShift.ShiftId);
 
         var movements = Assert.IsType<DataListResponse<CashMovementView>>((await f.Service.CashMovementsAsync(shift.Id, new(), default)).data);
         Assert.Equal([AlphaService.DropMovement, AlphaService.PayInMovement], movements.Items.Select(x => x.Type));
@@ -93,24 +93,20 @@ public partial class AlphaWorkflowTests
     }
 
     [Fact]
-    public async Task DayCloseRequiresClosedShiftsTotalsPerCurrencyAndBlocksFurtherSales()
+    public async Task DayCloseAllowsOpenShiftsTotalsPerCurrencyAndBlocksFurtherSales()
     {
         using var f = await Fixture.Create();
         await CompleteCashSaleAsync(f);
         var manager = await SelectedManagerAsync(f);
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
-        await AssertStatus(409, () => manager.CreateDayCloseAsync(f.Store.Id, new() { BusinessDate = today }, Key(), default));
         await AssertStatus(400, () => manager.CreateDayCloseAsync(f.Store.Id, new() { BusinessDate = today.AddDays(1) }, Key(), default));
         await AssertStatus(403, () => f.Service.CreateDayCloseAsync(f.Store.Id, new() { BusinessDate = today }, Key(), default));
-        await CloseFixtureShiftAsync(f, counted: 250);
-
         var close = Assert.IsType<DayCloseView>((await manager.CreateDayCloseAsync(f.Store.Id, new() { BusinessDate = today, Note = "Z1" }, Key(), default)).data);
         var total = Assert.Single(close.Totals);
         Assert.Equal(("PKR", 1, 250L, 250L, 0L), (total.Currency, total.SalesCount, total.TotalCents, total.CashCents, total.CardCents));
-        Assert.Equal((1, 0L), (close.ShiftCount, close.ShiftVarianceCents));
+        Assert.Equal((0, 0L), (close.ShiftCount, close.ShiftVarianceCents));
         await AssertStatus(409, () => manager.CreateDayCloseAsync(f.Store.Id, new() { BusinessDate = today }, Key(), default));
 
-        await f.Service.OpenShiftAsync(f.Register.Id, new(), Key(), default);
         var draft = await SavedDraftAsync(f);
         await AssertStatus(409, () => f.Service.CompleteDraftAsync(draft, new() { ExpectedRevision = 1 }, Key(), default));
         Assert.Single(Assert.IsType<DataListResponse<DayCloseView>>((await manager.DayClosesAsync(f.Store.Id, new(), default)).data).Items);

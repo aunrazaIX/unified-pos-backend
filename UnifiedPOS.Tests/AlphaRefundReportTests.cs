@@ -19,11 +19,40 @@ public partial class AlphaWorkflowTests
         Assert.IsType<ShiftView>((await f.Service.CurrentShiftAsync(f.Register.Id, default)).data).ExpectedCashCents;
 
     [Fact]
-    public async Task PartialRefundsRestoreStockPayFromDrawerAndReduceNetSales()
+    public async Task ReceiptLookupReturnsRefundableLinesWithinAssignedStore()
     {
         using var f = await Fixture.Create();
         var sale = await CompleteCashSaleAsync(f);
-        var line = Assert.Single(sale.Lines);
+        var result = Assert.IsType<SaleRefundsView>((await f.Service.RefundableReceiptAsync(f.Store.Id, sale.ReceiptNumber!.Value, default)).data);
+        Assert.Equal(sale.Id, result.SaleId);
+        Assert.Equal(2, Assert.Single(result.Lines).RefundableQuantity);
+        await AssertStatus(400, () => f.Service.RefundableReceiptAsync(f.Store.Id, 0, default));
+        await AssertStatus(404, () => f.Service.RefundableReceiptAsync(f.Store.Id, long.MaxValue, default));
+        var platform = await f.AddActor(UserRole.PlatformAdmin, true);
+        await AssertStatus(403, () => f.For(platform.User, platform.Session).RefundableReceiptAsync(f.Store.Id, sale.ReceiptNumber.Value, default));
+    }
+
+    [Fact]
+    public async Task CashierCanRefundReceiptDirectlyAndRetrySafely()
+    {
+        using var f = await Fixture.Create();
+        var sale = await CompleteCashSaleAsync(f);
+        var lineId = (await f.Context.Set<CheckoutDraftLine>().SingleAsync()).Id;
+        var input = new RefundInput { ExpectedRevision = 0, Lines = [new() { LineId = lineId, Quantity = 1 }], Reason = "Damaged", Method = AlphaService.CashTender };
+        var key = Key();
+        var refund = Assert.IsType<RefundView>((await f.Service.RefundReceiptSaleAsync(f.Store.Id, sale.ReceiptNumber!.Value, input, key, default)).data);
+        await f.Service.RefundReceiptSaleAsync(f.Store.Id, sale.ReceiptNumber.Value, input, key, default);
+        Assert.Equal(125, refund.AmountCents);
+        Assert.Single(await f.Context.Set<AlphaRefund>().ToListAsync());
+        await AssertStatus(409, () => f.Service.RefundReceiptSaleAsync(f.Store.Id, sale.ReceiptNumber.Value, input, Key(), default));
+    }
+
+    [Fact]
+    public async Task PartialRefundsDoNotAffectStockOrDrawerAndReduceNetSales()
+    {
+        using var f = await Fixture.Create();
+        var sale = await CompleteCashSaleAsync(f);
+        Assert.Single(sale.Lines);
         var lineId = (await f.Context.Set<CheckoutDraftLine>().SingleAsync()).Id;
         var manager = await SelectedManagerAsync(f);
         var platform = await f.AddActor(UserRole.PlatformAdmin, true);
@@ -34,8 +63,9 @@ public partial class AlphaWorkflowTests
 
         var first = Assert.IsType<RefundView>((await manager.RefundSaleAsync(sale.Id, refundOne, Key(), default)).data);
         Assert.Equal((AlphaService.RefundKind, 125L), (first.Kind, first.AmountCents));
-        Assert.Equal(drawerBefore - 125, await ExpectedDrawerCashAsync(f));
-        Assert.Equal(-1m, (await f.Context.Set<StoreStock>().SingleAsync()).Quantity);
+        Assert.Null(first.ShiftId);
+        Assert.Equal(drawerBefore, await ExpectedDrawerCashAsync(f));
+        Assert.False(await f.Context.Set<StoreStock>().AnyAsync());
         await AssertStatus(409, () => manager.RefundSaleAsync(sale.Id, refundOne, Key(), default));
         await AssertStatus(409, () => manager.VoidSaleAsync(sale.Id, new() { ExpectedRevision = 1, Reason = "Mistake" }, Key(), default));
         await AssertStatus(400, () => manager.RefundSaleAsync(sale.Id, new() { ExpectedRevision = 1, Lines = [new() { LineId = lineId, Quantity = 2 }], Reason = "Too many" }, Key(), default));
@@ -50,7 +80,27 @@ public partial class AlphaWorkflowTests
 
         var total = await TotalRowAsync(manager, f);
         Assert.Equal((250L, 250L, 2, 0, 0L), (total.TotalCents, total.RefundCents, total.RefundCount, total.VoidCount, total.NetSalesCents));
-        Assert.Equal(line.Quantity, (await f.Context.Set<StockMovement>().Where(x => x.Reason == AlphaService.RefundStockReason).SumAsync(x => x.QuantityDelta)));
+        Assert.False(await f.Context.Set<StockMovement>().AnyAsync(x => x.Reason == AlphaService.RefundStockReason));
+    }
+
+    [Fact]
+    public async Task CashRefundSucceedsWithoutAnOpenShift()
+    {
+        using var f = await Fixture.Create();
+        var sale = await CompleteCashSaleAsync(f);
+        var lineId = (await f.Context.Set<CheckoutDraftLine>().SingleAsync()).Id;
+        var shift = await f.Context.Set<CashShift>().SingleAsync();
+        shift.ClosedOn = DateTime.UtcNow;
+        await f.Context.SaveChangesAsync();
+        var manager = await SelectedManagerAsync(f);
+
+        var refund = Assert.IsType<RefundView>((await manager.RefundSaleAsync(sale.Id, new()
+        {
+            ExpectedRevision = 0, Lines = [new() { LineId = lineId, Quantity = 1 }], Reason = "Damaged", Method = AlphaService.CashTender
+        }, Key(), default)).data);
+
+        Assert.Null(refund.ShiftId);
+        Assert.Equal(125, refund.AmountCents);
     }
 
     [Fact]
@@ -75,7 +125,7 @@ public partial class AlphaWorkflowTests
 
         var voided = Assert.IsType<RefundView>((await manager.VoidSaleAsync(sale.Id, new() { ExpectedRevision = 0, Reason = "Rang up wrong customer" }, Key(), default)).data);
         Assert.Equal((AlphaService.VoidKind, 250L), (voided.Kind, voided.AmountCents));
-        Assert.Equal(0m, (await f.Context.Set<StoreStock>().SingleAsync()).Quantity);
+        Assert.False(await f.Context.Set<StoreStock>().AnyAsync());
         await AssertStatus(409, () => manager.VoidSaleAsync(sale.Id, new() { ExpectedRevision = 1, Reason = "Again" }, Key(), default));
 
         await ownerService.UpdateProductAsync(f.Product.Id, new() { ExpectedRevision = 3, Name = "Coffee", Category = "General", PriceCents = 125, Currency = "PKR", ClearCost = true }, Key(), default);

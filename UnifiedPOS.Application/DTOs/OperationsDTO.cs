@@ -71,7 +71,7 @@ public static class OperationsDTO
         [Required, MaxLength(100)] public RefundLineInput[] Lines { get; set; } = [];
         [Required, StringLength(200, MinimumLength = 3)] public string Reason { get; set; } = "";
         [Required, RegularExpression("^(cash|card-external)$")] public string Method { get; set; } = "cash";
-        // Register whose open drawer pays a cash refund; defaults to the sale's register.
+        // Retained for compatibility; refunds are not associated with a cash drawer.
         public Guid? RegisterId { get; set; }
     }
     public class VoidInput

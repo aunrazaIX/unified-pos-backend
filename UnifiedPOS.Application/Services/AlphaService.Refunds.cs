@@ -15,6 +15,18 @@ public sealed partial class AlphaService
 
     private sealed record RefundContext(CheckoutDraft Sale, Location Store, List<AlphaRefund> Refunds, Dictionary<Guid, int> RefundedQuantities);
 
+    public async Task<ResponseMessage> RefundableReceiptAsync(Guid storeId, long receiptNumber, CancellationToken ct)
+    {
+        if (request.Role is not (UserRole.Cashier or UserRole.Manager or UserRole.Admin or UserRole.Owner)) throw PosException.Forbidden();
+        if (receiptNumber <= 0) throw PosException.Invalid("Receipt number must be positive.");
+        await StoreScopeAsync(OrgId, storeId, false, ct);
+        var match = await Repository.FindAsync<CheckoutDraft>(x => x.OrganizationId == OrgId && x.StoreId == storeId && x.ReceiptNumber == receiptNumber && x.CompletedOn != null && x.DeletedOn == null, ct)
+            ?? throw PosException.Missing();
+        var sale = await Repository.FindDraftAsync(match.Id, ct) ?? throw PosException.Missing();
+        var refunds = await RefundsWithLinesAsync(sale.Id, ct);
+        return ResponseMessage.Ok(BuildSaleRefunds(sale, refunds, RefundedQuantities(refunds)));
+    }
+
     public async Task<ResponseMessage> SaleRefundsAsync(Guid saleId, CancellationToken ct)
     {
         var sale = await DraftAsync(saleId, false, ct);
@@ -26,6 +38,24 @@ public sealed partial class AlphaService
     public Task<ResponseMessage> RefundSaleAsync(Guid saleId, RefundInput model, string key, CancellationToken ct) => MutateAsync("Alpha.Sale.Refund", key, new { saleId, model }, async () =>
     {
         var context = await RefundableSaleAsync(saleId, model.ExpectedRevision, ct);
+        return await RecordRequestedRefundAsync(context, model, ct);
+    }, ct);
+
+    public Task<ResponseMessage> RefundReceiptSaleAsync(Guid storeId, long receiptNumber, RefundInput model, string key, CancellationToken ct) => MutateAsync("Alpha.Receipt.Refund", key, new { storeId, receiptNumber, model }, async () =>
+    {
+        if (request.Role != UserRole.Cashier) throw PosException.Forbidden();
+        if (receiptNumber <= 0) throw PosException.Invalid("Receipt number must be positive.");
+        var store = await StoreScopeAsync(OrgId, storeId, false, ct);
+        var match = await Repository.FindAsync<CheckoutDraft>(x => x.OrganizationId == OrgId && x.StoreId == storeId && x.ReceiptNumber == receiptNumber && x.CompletedOn != null && x.DeletedOn == null, ct) ?? throw PosException.Missing();
+        var sale = await Repository.FindDraftAsync(match.Id, ct) ?? throw PosException.Missing();
+        var refunds = await RefundsWithLinesAsync(sale.Id, ct);
+        if (refunds.Any(x => x.Kind == VoidKind)) throw PosException.Conflict("This sale was voided.");
+        if (refunds.Count != model.ExpectedRevision) throw PosException.Conflict("Refunds changed since you loaded this sale. Reload before refunding.");
+        return await RecordRequestedRefundAsync(new(sale, store, refunds, RefundedQuantities(refunds)), model, ct);
+    }, ct);
+
+    private async Task<RefundView> RecordRequestedRefundAsync(RefundContext context, RefundInput model, CancellationToken ct)
+    {
         var reason = RefundReason(model.Reason);
         if (model.Lines == null || model.Lines.Length is < 1 or > MaximumCartLines || model.Lines.Select(x => x.LineId).Distinct().Count() != model.Lines.Length)
             throw PosException.Invalid("Refund 1–100 distinct sale lines.");
@@ -38,15 +68,15 @@ public sealed partial class AlphaService
             if (input.Quantity < 1 || input.Quantity > remaining) throw PosException.Invalid($"Refund quantity for {line.Name} must be 1–{remaining}.");
             requested.Add((line, input.Quantity));
         }
-        return await RecordRefundAsync(context, RefundKind, requested, reason, model.Method, model.RegisterId, ct);
-    }, ct);
+        return await RecordRefundAsync(context, RefundKind, requested, reason, model.Method, ct);
+    }
 
     public Task<ResponseMessage> VoidSaleAsync(Guid saleId, VoidInput model, string key, CancellationToken ct) => MutateAsync("Alpha.Sale.Void", key, new { saleId, model }, async () =>
     {
         var context = await RefundableSaleAsync(saleId, model.ExpectedRevision, ct);
         if (context.Refunds.Count > 0) throw PosException.Conflict("This sale already has refunds; refund the remaining lines instead of voiding.");
         var all = context.Sale.Lines.Select(x => (x, x.Quantity)).ToList();
-        return await RecordRefundAsync(context, VoidKind, all, RefundReason(model.Reason), model.Method, model.RegisterId, ct);
+        return await RecordRefundAsync(context, VoidKind, all, RefundReason(model.Reason), model.Method, ct);
     }, ct);
 
     public async Task<ResponseMessage> RefundReceiptAsync(Guid refundId, CancellationToken ct)
@@ -76,7 +106,7 @@ public sealed partial class AlphaService
         return new(sale, store, refunds, RefundedQuantities(refunds));
     }
 
-    private async Task<RefundView> RecordRefundAsync(RefundContext context, string kind, List<(CheckoutDraftLine Line, int Quantity)> requested, string reason, string method, Guid? registerId, CancellationToken ct)
+    private async Task<RefundView> RecordRefundAsync(RefundContext context, string kind, List<(CheckoutDraftLine Line, int Quantity)> requested, string reason, string method, CancellationToken ct)
     {
         if (method is not (CashTender or ExternalCardTender)) throw PosException.Invalid("Refund method must be cash or card-external.");
         var sale = context.Sale;
@@ -90,25 +120,13 @@ public sealed partial class AlphaService
         var tax = completesSale ? sale.TaxAmountCents - refundedTax : Proportion(sale.TaxAmountCents, part, gross);
         if (amount <= 0) throw PosException.Conflict("Nothing remains to refund on these lines.");
 
-        Guid? shiftId = null;
-        if (method == CashTender)
-        {
-            var payingRegister = registerId ?? sale.RegisterId;
-            if (!await Repository.AnyAsync<Register>(x => x.Id == payingRegister && x.LocationId == sale.StoreId, ct)) throw PosException.Invalid("The paying register must belong to the sale's store.");
-            var shift = await Repository.FindAsync<CashShift>(x => x.RegisterId == payingRegister && x.ClosedOn == null, ct)
-                ?? throw PosException.Conflict("Open a shift on the paying register before giving a cash refund.");
-            if (shift.Currency != sale.Currency) throw PosException.Invalid($"The drawer holds {shift.Currency}; this sale is in {sale.Currency}.");
-            if (amount > await ExpectedCashAsync(shift, ct)) throw PosException.Conflict("The refund exceeds the cash expected in the drawer.");
-            shiftId = shift.Id;
-        }
-
         var counter = await Repository.FindAsync<StoreReceiptCounter>(x => x.StoreId == sale.StoreId, ct);
         if (counter == null) { counter = new StoreReceiptCounter { StoreId = sale.StoreId }; Repository.Add(counter); }
         counter.LastNumber++;
         var categories = (await Repository.ListAsync<Product, ProductCategory>(x => requested.Select(r => r.Line.ProductId).Contains(x.Id), x => new ProductCategory(x.Id, x.CategoryId), MaximumCartLines, ct))
             .ToDictionary(x => x.Id, x => x.CategoryId);
         var refund = new AlphaRefund { OrganizationId = sale.OrganizationId, StoreId = sale.StoreId, RegisterId = sale.RegisterId, SaleId = sale.Id, SaleCashierId = sale.CashierId,
-            Kind = kind, Currency = sale.Currency, AmountCents = amount, TaxCents = Math.Clamp(tax, 0, amount), Method = method, ShiftId = shiftId, ReceiptNumber = counter.LastNumber,
+            Kind = kind, Currency = sale.Currency, AmountCents = amount, TaxCents = Math.Clamp(tax, 0, amount), Method = method, ReceiptNumber = counter.LastNumber,
             Reason = reason, ActorId = ActorId };
         var allocated = 0L;
         for (var i = 0; i < requested.Count; i++)
@@ -121,26 +139,11 @@ public sealed partial class AlphaService
                 Name = line.Name, Sku = line.Sku, Quantity = quantity, AmountCents = lineAmount });
         }
         Repository.Add(refund);
-        await RestockAsync(sale, requested, kind == VoidKind ? VoidStockReason : RefundStockReason, ct);
         Audit(kind == VoidKind ? "Alpha.Sale.Voided" : "Alpha.Sale.Refunded", refund.Id, sale.StoreId);
         return MapRefund(refund);
     }
 
     private sealed record ProductCategory(Guid Id, Guid CategoryId);
-
-    private async Task RestockAsync(CheckoutDraft sale, List<(CheckoutDraftLine Line, int Quantity)> lines, string reason, CancellationToken ct)
-    {
-        var ids = lines.Select(x => x.Line.ProductId).ToArray();
-        var rows = (await Repository.TrackedListAsync<StoreStock>(x => x.LocationId == sale.StoreId && ids.Contains(x.ProductId), ct)).ToDictionary(x => x.ProductId);
-        foreach (var (line, quantity) in lines)
-        {
-            if (!rows.TryGetValue(line.ProductId, out var stock)) { stock = new StoreStock { LocationId = sale.StoreId, ProductId = line.ProductId }; Repository.Add(stock); rows[line.ProductId] = stock; }
-            stock.Quantity += quantity;
-            stock.ModifiedOn = DateTime.UtcNow;
-            Repository.Add(new StockMovement { OrganizationId = sale.OrganizationId, StoreId = sale.StoreId, ProductId = line.ProductId, QuantityDelta = quantity,
-                ResultingOnHand = stock.Quantity, Reason = reason, ActorId = ActorId, DraftId = sale.Id });
-        }
-    }
 
     private async Task<List<AlphaRefund>> RefundsWithLinesAsync(Guid saleId, CancellationToken ct)
     {

@@ -237,7 +237,7 @@ public partial class AlphaWorkflowTests
         var completed = DiscountData<AlphaDTO.DraftView>(await f.Service.CompleteDraftAsync(saved.Id, new() { ExpectedRevision = saved.Revision }, Key(), default));
         Assert.Equal(saved.Revision + 1, completed.Revision); Assert.Equal(saved.TotalCents, completed.TotalCents); Assert.Equal("completed", completed.Status);
         Assert.Empty(await f.Context.Set<Sale>().ToListAsync()); Assert.Empty(await f.Context.Set<Payment>().ToListAsync());
-        Assert.Single(await f.Context.Set<StockMovement>().ToListAsync());
+        Assert.Empty(await f.Context.Set<StockMovement>().ToListAsync());
     }
 
     [Fact]

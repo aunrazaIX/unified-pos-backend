@@ -24,7 +24,6 @@ public sealed partial class AlphaService
         var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, zone));
         if (date > today) throw PosException.Invalid("A future business day cannot be closed.");
         if (await Repository.AnyAsync<StoreDayClose>(x => x.StoreId == storeId && x.BusinessDate == date, ct)) throw PosException.Conflict("This business day is already closed.");
-        if (await Repository.AnyAsync<CashShift>(x => x.StoreId == storeId && x.ClosedOn == null, ct)) throw PosException.Conflict("Close every open shift in this store before the day close.");
 
         var (start, end) = BusinessDayWindow(date, zone);
         // Closing the current day ends it now; completion is refused afterwards for the same business date.
@@ -89,20 +88,15 @@ public sealed partial class AlphaService
             sale.PaymentStatus, ReceiptNotice, sale.CustomerName, sale.DiscountCents, MapDiscounts(sale.Discounts)));
     }
 
-    // Completion binds the sale to the register's open drawer, refuses closed business days and allocates the store receipt number.
+    // Completion refuses closed business days and allocates the store receipt number.
     private async Task AttachCompletionAsync(CheckoutDraft draft, Location store, CancellationToken ct)
     {
-        var shift = await Repository.FindAsync<CashShift>(x => x.RegisterId == draft.RegisterId && x.ClosedOn == null, ct)
-            ?? throw PosException.Conflict("Open a shift on this register before completing sales.");
-        if (shift.Currency != draft.Currency) throw PosException.Invalid($"The drawer holds {shift.Currency}; complete {draft.Currency} sales on a matching drawer.");
         var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, StoreTimeZone(store)));
         if (await Repository.AnyAsync<StoreDayClose>(x => x.StoreId == store.Id && x.BusinessDate == today, ct)) throw PosException.Conflict("This store's business day is already closed.");
         var counter = await Repository.FindAsync<StoreReceiptCounter>(x => x.StoreId == store.Id, ct);
         if (counter == null) { counter = new StoreReceiptCounter { StoreId = store.Id }; Repository.Add(counter); }
         counter.LastNumber++;
-        await DecrementStockAsync(draft, ct);
         await SnapshotReportingAsync(draft, ct);
-        draft.ShiftId = shift.Id;
         draft.ReceiptNumber = counter.LastNumber;
     }
 

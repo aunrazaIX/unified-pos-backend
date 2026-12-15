@@ -999,16 +999,14 @@ Additive migration `20261214204107_AlphaTenderRecording`; the idempotent script 
 
 ## Cash shifts, cash movements and day close (2026-12-15)
 
-Each register has a cash drawer. A shift opens with a float, records pay-ins, pay-outs and drops, and closes with a counted amount; the server snapshots expected cash and variance. Completing a sale requires an open shift on the register (409 otherwise). Closed shifts, cash movements and day closes are immutable at the persistence layer.
+Drawer open and close endpoints have been removed from both Alpha and legacy shift controllers. Read endpoints retain historical shift data. Completing a sale does not require or update a shift. Closed shifts, cash movements and day closes are immutable at the persistence layer.
 
 | Route | PlatformAdmin | Owner/Admin | Manager (selected store) | Cashier (assigned register) |
 |---|---|---|---|---|
-| POST `/registers/{id}/shifts` `{openingFloatCents}` | 403 | 403 | 403 | ✓ |
 | GET `/registers/{id}/shifts/current` | read | ✓ | ✓ | ✓ |
 | GET `/stores/{id}/shifts?status=open\|closed&registerId=` | read | ✓ | ✓ | own registers |
 | GET `/shifts/{id}`, GET `/shifts/{id}/cash-movements` | read | ✓ | ✓ | own registers |
 | POST `/shifts/{id}/cash-movements` | 403 | 403 | ✓ | ✓ |
-| POST `/shifts/{id}/close` `{expectedRevision, countedCashCents, note}` | 403 | ✓ | ✓ | ✓ |
 | POST `/stores/{id}/day-closes` `{businessDate, note}` | 403 | ✓ | ✓ | 403 |
 | GET `/stores/{id}/day-closes` | read | ✓ | ✓ | 403 |
 
@@ -1023,9 +1021,9 @@ POST /shifts/{id}/close  {"expectedRevision":2,"countedCashCents":11800,"note":"
 
 Expected cash = opening float + cash tenders + pay-ins − pay-outs − drops. Pay-outs and drops can't exceed expected cash. Only one shift can be open per register. Shift currency is the organization currency, and only sales in that currency count towards drawer cash.
 
-The day close (Z report) uses the store's time zone business day, `[local midnight, next local midnight)`. It requires every shift that opened in the window to be closed, allows only one close per store and day, and sums totals per currency. Once a day is closed, completing a sale whose business day is that date returns 409.
+The day close (Z report) uses the store's time zone business day, `[local midnight, next local midnight)`. It allows only one close per store and day and sums totals per currency, regardless of open shifts. Once a day is closed, completing a sale whose business day is that date returns 409.
 
-Errors: 400 (amounts, types, reasons, date), 401, 403 (persona/scope), 404, 409 (shift already open, no open shift at completion, stale revision, open shifts at day close, day already closed, insufficient cash).
+Errors: 400 (amounts, types, reasons, date), 401, 403 (persona/scope), 404, 409 (shift already open, stale revision, day already closed, insufficient cash).
 
 ## Structured receipts (2026-12-15)
 
@@ -1059,7 +1057,7 @@ Receipt numbers are allocated per store at completion, are gapless within a stor
 | POST `/registers/{id}/heartbeat` (no Idempotency-Key) | 403 | 403 | 403 | assigned register |
 | PUT `/stores/{id}/registers/{registerId}/devices` `{receiptPrinter, scanner, cardTerminalLabel}` | 403 | ✓ | selected store | 403 |
 
-Stock `status` is `untracked` (no stock row), `in-stock`, `low` (on hand ≤ reorder level) or `out-of-stock`. `reason` is `received`, `damaged`, `count` or `other`. An adjustment can't take on-hand below zero (409). Completing a sale decrements stock with reason `sale`, which may go negative because a sale already made can't be refused. Every movement is immutable and audited.
+Legacy local stock `status` is `untracked` (no stock row), `in-stock`, `low` (on hand ≤ reorder level) or `out-of-stock`. `reason` is `received`, `damaged`, `count` or `other`. An adjustment can't take on-hand below zero (409). Completing a sale does not update local stock. Existing local stock figures are not synchronized with Thrive. Every movement is immutable and audited.
 
 A register is `online` if its heartbeat is within 2 minutes; the server writes `lastSeenAt` at most every 15 seconds. Device fields are descriptive labels only, with no pairing, credentials or payment.
 
@@ -1204,10 +1202,13 @@ The response states `timeZoneId`. Day and hour buckets use the store zone when t
 - The unit cost is snapshotted on each line when a sale completes. A cost in a different currency counts as missing.
 
 ### Refunds and voids
+- A successful `POST /drafts/{id}/complete` returns `receiptNumber` in the completed sale. Fetch `GET /sales/{id}/receipt` to display or print that number for the customer. Receipt numbers are unique within a store, so the store ID is also required when looking up a refund.
+- `GET /stores/{storeId}/receipts/{receiptNumber}/refundable` returns refundable quantities and revision for a completed sale in the authorized store. Cashiers are limited to their assigned store; managers to their selected store.
+- `POST /stores/{storeId}/receipts/{receiptNumber}/refunds` records a direct cashier refund in the assigned store, using the same body as `POST /sales/{id}/refunds` and an `Idempotency-Key`. Customer information is not required. Approval requests are not yet implemented.
 - `GET /sales/{id}/refunds` returns refundable quantities and the revision.
 - `POST /sales/{id}/refunds` takes `{lines[{lineId,quantity}], reason, method, expectedRevision}`, where `expectedRevision` is the number of refunds so far.
 - `POST /sales/{id}/void` reverses a sale that has no refunds.
-- Both are for Owner/Admin and selected-store Managers. They restore stock (reasons `refund` and `void`), pay cash out of the paying register's open shift, use the store receipt counter, and are audited as `Alpha.Sale.Refunded` and `Alpha.Sale.Voided`.
+- Both are for Owner/Admin and selected-store Managers. They do not update local stock; they use the store receipt counter and are audited as `Alpha.Sale.Refunded` and `Alpha.Sale.Voided`. Cash refunds do not require or affect a drawer or shift. The optional `registerId` is retained for compatibility and ignored. Thrive quantity synchronization is not yet implemented.
 - `GET /refunds/{id}/receipt` returns the refund receipt.
 
 ### `GET /organizations/{org}/reports/discounts?from&to&storeId`
