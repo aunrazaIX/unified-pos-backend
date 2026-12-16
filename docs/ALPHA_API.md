@@ -1063,6 +1063,38 @@ A register is `online` if its heartbeat is within 2 minutes; the server writes `
 
 ## Reporting and dashboards (2026-12-15)
 
+### Platform Activity dashboard
+
+`GET /api/v1/alpha/platform/activity?period=week&currency=USD` is available to PlatformAdmin. Optional filters are `organizationId`, `storeId`, `period` (`today`, `week`, `month`, `year`; default `today`), and `currency` (`PKR`, `USD`, `EUR`, `GBP`, `AED`, `CAD`, `AUD`). Omit `organizationId` to include every organization accessible to PlatformAdmin. A store must belong to the requested organization when both IDs are provided. All periods and series use UTC. Current periods end at request time; previous periods have the same elapsed length, except `today` uses the same weekday one week earlier. Amounts are integer minor units. Each currency has a separate entry. Category amounts are pre-discount, pre-tax line totals, as in the existing overview. Basket is gross completed-sale total divided by transaction count. `financeCents` and `loyaltyPoints` are always `null` because those metrics are unsupported.
+
+Example request: `GET /api/v1/alpha/platform/activity?organizationId=11111111-1111-1111-1111-111111111111&storeId=22222222-2222-2222-2222-222222222222&period=today&currency=USD`
+
+Example `data` payload (the API's standard response envelope wraps this value):
+
+```json
+{
+  "period": "today", "timeZoneId": "UTC",
+  "organizationId": "11111111-1111-1111-1111-111111111111",
+  "storeId": "22222222-2222-2222-2222-222222222222",
+  "from": "2026-12-16T00:00:00Z", "to": "2026-12-16T12:00:00Z",
+  "previousFrom": "2026-12-09T00:00:00Z", "previousTo": "2026-12-09T12:00:00Z",
+  "currencies": [{
+    "currency": "USD",
+    "netSalesCents": {"current": 9000, "previous": 7000, "changeBasisPoints": 2857},
+    "refundCents": {"current": 1000, "previous": 0, "changeBasisPoints": null},
+    "transactions": {"current": 2, "previous": 1, "changeBasisPoints": 10000},
+    "averageBasketCents": {"current": 5000, "previous": 7000, "changeBasisPoints": -2857},
+    "series": [{"key": "00:00", "currentCents": 9000, "previousCents": 7000}, {"key": "01:00", "currentCents": 0, "previousCents": 0}, {"key": "02:00", "currentCents": 0, "previousCents": 0}, {"key": "03:00", "currentCents": 0, "previousCents": 0}, {"key": "04:00", "currentCents": 0, "previousCents": 0}, {"key": "05:00", "currentCents": 0, "previousCents": 0}, {"key": "06:00", "currentCents": 0, "previousCents": 0}, {"key": "07:00", "currentCents": 0, "previousCents": 0}, {"key": "08:00", "currentCents": 0, "previousCents": 0}, {"key": "09:00", "currentCents": 0, "previousCents": 0}, {"key": "10:00", "currentCents": 0, "previousCents": 0}, {"key": "11:00", "currentCents": 0, "previousCents": 0}, {"key": "12:00", "currentCents": 0, "previousCents": 0}, {"key": "13:00", "currentCents": 0, "previousCents": 0}, {"key": "14:00", "currentCents": 0, "previousCents": 0}, {"key": "15:00", "currentCents": 0, "previousCents": 0}, {"key": "16:00", "currentCents": 0, "previousCents": 0}, {"key": "17:00", "currentCents": 0, "previousCents": 0}, {"key": "18:00", "currentCents": 0, "previousCents": 0}, {"key": "19:00", "currentCents": 0, "previousCents": 0}, {"key": "20:00", "currentCents": 0, "previousCents": 0}, {"key": "21:00", "currentCents": 0, "previousCents": 0}, {"key": "22:00", "currentCents": 0, "previousCents": 0}, {"key": "23:00", "currentCents": 0, "previousCents": 0}],
+    "categories": [{"categoryId": "33333333-3333-3333-3333-333333333333", "name": "Food", "amountCents": 10000, "shareBasisPoints": 10000, "previousAmountCents": 8000, "changeBasisPoints": 2500}],
+    "storeRanking": [{"storeId": "22222222-2222-2222-2222-222222222222", "name": "Main", "netSalesCents": 9000, "transactions": 2, "averageBasketCents": 5000, "growthBasisPoints": 2857}],
+    "financeCents": null, "loyaltyPoints": null
+  }],
+  "generatedAt": "2026-12-16T12:00:00Z"
+}
+```
+
+For `today`, `series` contains all 24 hourly keys. When a currency filter is supplied, its entry is returned with zero values even without activity. Without a currency filter, currencies with no current or previous activity are absent. An unsupported or empty finance/loyalty metric is never inferred from sales.
+
 | Route | PlatformAdmin | Owner/Admin | Manager | Cashier |
 |---|---|---|---|---|
 | GET `/organizations/{id}/reports/sales?from&to&groupBy&storeId&registerId&cashierId` | read | ✓ | pinned to selected store | 403 |
@@ -1234,7 +1266,7 @@ Returns:
 - Returns `netSalesCents`, `transactions` and `averageBasketCents`, each as `{current, previous, changeBasisPoints|null}`.
 - `series`: 24 hours, 7 days, the days of the month, or 12 months, each with current and previous values.
 - `hourly[24]`: net per local hour.
-- `categories`: the top 5 by gross plus "Other".
+- `categories`: the top 5 by gross plus "Other". Each also has `previousAmountCents` and `changeBasisPoints|null` (see Sales analytics additions).
 - `storeRanking`: up to 50 stores, empty for a Manager. Each has netSalesCents, transactions, averageBasketCents and growthBasisPoints.
 - Also `generatedAt`, the bounds of both periods, and `timeZoneId`.
 
@@ -1282,3 +1314,51 @@ Each item has kind, id, title, detail, storeId, amountCents, currency, createdAt
 - A widened stock-movement constraint for `refund` and `void`.
 
 The change is additive. The idempotent script is checked in next to the migration.
+
+## Sales analytics additions (2026-12-16)
+
+These fields are additive. Every existing field, role rule and per-currency separation is unchanged. Rows and totals are still per currency, and no figure sums across currencies. Manager store pinning and PlatformAdmin read-only access apply to every new field, because each one is computed from the same scope as the report.
+
+### Split, untendered and units on sales report rows
+Endpoints: `GET /organizations/{org}/reports/sales` (+ `/export`) and `GET /platform/reports/sales` (+ `/export`). Every row and total, for every `groupBy`, gains:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `splitTenderCount` | int | Completed sales with at least one `cash` **and** at least one `card-external` tender. |
+| `splitTenderCents` | long | Sum of `totalCents` of those sales. |
+| `untenderedCount` | int | Completed sales with `tenders: []` (`paymentStatus: "not-processed"`, for example sales completed before tender recording). |
+| `untenderedCents` | long | Sum of `totalCents` of those sales. |
+| `unitCount` | long | Sum of line quantities on completed sales in the bucket, before refunds. |
+
+- `cashCents` and `cardCents` are unchanged. A split sale still adds its cash part to `cashCents` and its card part to `cardCents`. An untendered sale still contributes its planned split.
+- For `groupBy=category`, a sale counts once in each category it has lines in, with its whole `totalCents`, the same way `transactionCount` works there. `unitCount` counts only that category's lines.
+- Refunds and voids never change `unitCount`. They appear in `refundCents`, `refundCount` and `voidCount` as before.
+- Both CSV exports add the columns `splitTenderCount, splitTenderCents, untenderedCount, untenderedCents, unitCount`, in that order, after the existing columns.
+
+### Peak hour (`groupBy=store|register|cashier`)
+Rows gain:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `peakHour` | int 0–23 \| null | The local hour of day with the highest net sales across the range. |
+| `peakHourNetSalesCents` | long \| null | Net sales (completed totals minus refunds and voids) in that hour of day, summed across every day in the range. |
+
+- Each sale and refund is placed in the local hour of **its own store's** time zone. A cashier who works in stores in two zones is therefore measured in each store's local time. Refunds use the hour they happened in.
+- Only hours with activity compete. Ties go to the earliest hour.
+- Both fields are `null` when the row has no completed sale in the range, on every `totals` entry, and for `groupBy=day|hour|category`.
+- In the platform report, rows are already split by organization and store, so the peak is computed per row.
+- The CSV exports do not include peak-hour columns.
+
+### Category growth in the overview
+Endpoints: `GET /organizations/{org}/reports/overview` and `GET /platform/activity`. Each `categories[]` item gains:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `previousAmountCents` | long | The same category's gross (pre-discount, pre-tax line amounts) over the response's existing `previousFrom`–`previousTo` bounds, in the same currency. |
+| `changeBasisPoints` | int \| null | `(amountCents − previousAmountCents) × 10000 / previousAmountCents`. `null` when `previousAmountCents` is 0. |
+
+- Selection is unchanged: the top 5 by current-period gross, plus "Other".
+- For "Other", `previousAmountCents` is the previous-period gross of every category not listed by id, including categories that sold only in the previous period.
+
+### Not built: scheduled reports
+`/organizations/{org}/report-schedules` is not implemented. It is waiting for product-owner confirmation of scope and a decision on the delivery channel.

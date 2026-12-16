@@ -9,24 +9,28 @@ public sealed partial class AlphaRepository
     public async Task<List<DiscountReportRow>> DiscountUsageAsync(ReportScope scope, CancellationToken ct) =>
         (await (from d in ScopedSales(scope)
                 join a in context.Set<CheckoutDraftDiscount>().AsNoTracking() on d.Id equals a.CheckoutDraftId
-                group new { a.Name, a.AmountCents } by new { a.DiscountId, a.Source, d.Currency } into g
-                select new { g.Key.DiscountId, g.Key.Source, g.Key.Currency, Name = g.Max(x => x.Name), Uses = g.Count(), Amount = g.Sum(x => x.AmountCents) })
+                group new { a.Name, a.AmountCents } by new { a.DiscountId, a.Source, d.Currency,
+                    OrganizationId = scope.IncludeIdentifiers ? d.OrganizationId : Guid.Empty,
+                    StoreId = scope.IncludeIdentifiers ? d.StoreId : Guid.Empty } into g
+                select new { g.Key.DiscountId, g.Key.Source, g.Key.Currency, g.Key.OrganizationId, g.Key.StoreId,
+                    Name = g.Max(x => x.Name), Uses = g.Count(), Amount = g.Sum(x => x.AmountCents) })
             .ToListAsync(ct))
         .OrderBy(x => x.Currency, StringComparer.Ordinal).ThenByDescending(x => x.Amount).ThenBy(x => x.Name, StringComparer.Ordinal)
-        .Select(x => new DiscountReportRow(x.DiscountId, x.Name, x.Source, x.Currency, x.Uses, x.Amount)).ToList();
+        .Select(x => new DiscountReportRow(x.DiscountId, x.Name, x.Source, x.Currency, x.Uses, x.Amount,
+            scope.IncludeIdentifiers ? x.OrganizationId : null, scope.IncludeIdentifiers ? x.StoreId : null)).ToList();
 
     public Task<int> ManualApprovalsAsync(ReportScope scope, CancellationToken ct) => context.Set<DiscountApproval>().AsNoTracking()
-        .CountAsync(x => x.OrganizationId == scope.OrganizationId && x.CreatedOn >= scope.From && x.CreatedOn < scope.To && (scope.StoreId == null || x.StoreId == scope.StoreId), ct);
+        .CountAsync(x => (scope.OrganizationId == Guid.Empty || x.OrganizationId == scope.OrganizationId) && x.CreatedOn >= scope.From && x.CreatedOn < scope.To && (scope.StoreId == null || x.StoreId == scope.StoreId), ct);
 
     // New customers made their first completed purchase in the organization inside the range; returning ones bought before it.
-    public async Task<(int Identified, int Anonymous, int Customers, int New)> CustomerStatsAsync(ReportScope scope, CancellationToken ct)
+    public async Task<(int Identified, int Anonymous, int Customers, int New)> CustomerStatsAsync(ReportScope scope, string? currency, CancellationToken ct)
     {
-        var sales = ScopedSales(scope);
+        var sales = ScopedSales(scope).Where(x => currency == null || x.Currency == currency);
         var identified = await sales.CountAsync(x => x.CustomerId != null, ct);
         var anonymous = await sales.CountAsync(x => x.CustomerId == null, ct);
         var customers = sales.Where(x => x.CustomerId != null).Select(x => x.CustomerId!.Value).Distinct();
         var firstPurchases = context.Set<CheckoutDraft>().AsNoTracking()
-            .Where(x => x.OrganizationId == scope.OrganizationId && x.CompletedOn != null && x.DeletedOn == null && x.CustomerId != null && customers.Contains(x.CustomerId.Value))
+            .Where(x => (scope.OrganizationId == Guid.Empty || x.OrganizationId == scope.OrganizationId) && x.CompletedOn != null && x.DeletedOn == null && x.CustomerId != null && customers.Contains(x.CustomerId.Value))
             .GroupBy(x => x.CustomerId!.Value).Select(g => g.Min(x => x.CompletedOn!.Value));
         return (identified, anonymous, await customers.CountAsync(ct), await firstPurchases.CountAsync(x => x >= scope.From, ct));
     }

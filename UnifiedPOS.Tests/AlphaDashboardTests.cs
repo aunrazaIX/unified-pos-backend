@@ -20,6 +20,26 @@ public partial class AlphaWorkflowTests
     }
 
     [Fact]
+    public async Task PlatformActivityScopesAndNetsSales()
+    {
+        using var f = await Fixture.Create();
+        await AssertStatus(403, () => f.Service.ActivityDashboardAsync(new(), default));
+        await CompleteCashSaleAsync(f);
+        var platform = await f.AddActor(UserRole.PlatformAdmin, true);
+        var service = f.For(platform.User, platform.Session);
+        var result = Assert.IsType<ActivityDashboardView>((await service.ActivityDashboardAsync(new() { Period = "today" }, default)).data);
+        var pkr = Assert.Single(result.Currencies, x => x.Currency == "PKR");
+        Assert.Equal(250, pkr.NetSalesCents.Current);
+        Assert.Equal(1, pkr.Transactions.Current);
+        Assert.Equal(250, pkr.AverageBasketCents.Current);
+        Assert.Null(pkr.FinanceCents);
+        Assert.Null(pkr.LoyaltyPoints);
+        Assert.Equal(250, pkr.Series.Sum(x => x.CurrentCents));
+        Assert.Equal(0, Assert.Single(Assert.IsType<ActivityDashboardView>((await service.ActivityDashboardAsync(new() { Currency = "USD" }, default)).data).Currencies).NetSalesCents.Current);
+        await AssertStatus(404, () => service.ActivityDashboardAsync(new() { OrganizationId = f.Actor.OrganizationId, StoreId = Guid.NewGuid() }, default));
+    }
+
+    [Fact]
     public async Task DashboardReportsEnforceRolesRangesAndEmptyResults()
     {
         using var f = await Fixture.Create();

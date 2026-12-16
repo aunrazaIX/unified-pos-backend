@@ -36,7 +36,7 @@ public sealed partial class AlphaController
     [ProducesResponseType(typeof(Envelope<RegisterView>), 200)]
     [HttpPut("stores/{storeId:guid}/registers/{registerId:guid}/devices")] public Task<ResponseMessage> SaveRegisterDevices(Guid storeId, Guid registerId, RegisterDevicesInput model, [FromHeader(Name = "Idempotency-Key")] string key, CancellationToken ct) => service.SaveRegisterDevicesAsync(storeId, registerId, model, key, ct);
 
-    [EndpointDescription("Completed-sale report between from (inclusive) and to (exclusive), at most 366 days, grouped by day|hour (UTC), store, register, cashier or category. Rows and totals are per currency. Owner/Admin and Platform organization-wide; Manager pinned to the selected store; Cashier 403.")]
+    [EndpointDescription("Completed-sale report between from (inclusive) and to (exclusive), at most 366 days, grouped by day|hour (UTC), store, register, cashier or category. Rows and totals are per currency. Each row adds splitTenderCount/Cents (cash plus card-external tenders), untenderedCount/Cents (no recorded tenders) and unitCount (quantities sold, before refunds); store, register and cashier rows add peakHour (0–23, each sale's store zone, ties to the earliest hour) and peakHourNetSalesCents, null elsewhere and on totals. Owner/Admin and Platform organization-wide; Manager pinned to the selected store; Cashier 403.")]
     [ProducesResponseType(typeof(Envelope<SalesReportView>), 200)]
     [HttpGet("organizations/{organizationId:guid}/reports/sales")] public Task<ResponseMessage> SalesReport(Guid organizationId, [FromQuery] ReportQuery query, CancellationToken ct) => service.SalesReportAsync(organizationId, query, ct);
 

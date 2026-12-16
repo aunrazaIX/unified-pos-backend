@@ -29,6 +29,8 @@ public static class AlphaDTO
     public class SelectStoreInput { public Guid StoreId { get; set; } }
     public class ProductInput
     {
+        [Range(0, 10000000000L)] public long? InitialPriceCents { get; set; }
+        [StringLength(3)] public string? InitialPriceCurrency { get; set; }
         public Guid? RegisterId { get; set; }
         public Guid StoreId { get; set; }
         [Required, StringLength(160)] public string Name { get; set; } = "";

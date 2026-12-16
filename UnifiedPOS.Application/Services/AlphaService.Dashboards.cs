@@ -19,6 +19,81 @@ public sealed partial class AlphaService
     private const string LinearRunRate = "linear-run-rate";
     private const string NotIntegrated = "not-integrated";
 
+    public async Task<ResponseMessage> ActivityDashboardAsync(ActivityQuery query, CancellationToken ct)
+    {
+        await ActorAsync(ct);
+        if (!Platform) throw PosException.Forbidden();
+        if (query.OrganizationId.HasValue) await OrganizationScopeAsync(query.OrganizationId.Value, ct);
+        if (query.StoreId.HasValue)
+        {
+            var store = await Repository.FindAsync<Location>(x => x.Id == query.StoreId.Value, ct) ?? throw PosException.Missing();
+            if (query.OrganizationId.HasValue && store.OrganizationId != query.OrganizationId.Value) throw PosException.Missing();
+        }
+        var now = DateTime.UtcNow;
+        var today = DateOnly.FromDateTime(now);
+        var start = query.Period switch
+        {
+            "today" => today,
+            "week" => today.AddDays(-(((int)today.DayOfWeek + 6) % 7)),
+            "month" => new DateOnly(today.Year, today.Month, 1),
+            "year" => new DateOnly(today.Year, 1, 1),
+            _ => throw PosException.Invalid("period must be today, week, month or year.")
+        };
+        var from = start.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+        var (previousFrom, previousTo) = query.Period == "today" ? (from.AddDays(-7), now.AddDays(-7)) : (from - (now - from), from);
+        var current = new ReportScope(query.OrganizationId ?? Guid.Empty, query.StoreId, null, null, from, now, true);
+        var previous = new ReportScope(query.OrganizationId ?? Guid.Empty, query.StoreId, null, null, previousFrom, previousTo, true);
+        var sales = await Repository.SalesBucketsAsync(current, "slot", ct);
+        var refunds = await Repository.RefundBucketsAsync(current, "slot", ct);
+        var oldSales = await Repository.SalesBucketsAsync(previous, "slot", ct);
+        var oldRefunds = await Repository.RefundBucketsAsync(previous, "slot", ct);
+        var categories = await Repository.SalesBucketsAsync(current, "category", ct);
+        var oldCategories = await Repository.SalesBucketsAsync(previous, "category", ct);
+        var stores = await Repository.SalesBucketsAsync(current, "store", ct);
+        var storeRefunds = await Repository.RefundBucketsAsync(current, "store", ct);
+        var oldStores = await Repository.SalesBucketsAsync(previous, "store", ct);
+        var oldStoreRefunds = await Repository.RefundBucketsAsync(previous, "store", ct);
+        var categoryNames = await Repository.NamesAsync("category", categories.Select(x => Guid.Parse(x.Key)).Distinct().ToArray(), ct);
+        var storeNames = await Repository.NamesAsync("store", stores.Select(x => Guid.Parse(x.Key)).Distinct().ToArray(), ct);
+        var keys = SeriesBuckets(query.Period, start, today);
+        var currencies = sales.Select(x => x.Currency).Concat(refunds.Select(x => x.Currency)).Concat(oldSales.Select(x => x.Currency))
+            .Concat(oldRefunds.Select(x => x.Currency)).Concat(query.Currency == null ? [] : [query.Currency])
+            .Distinct(StringComparer.Ordinal).OrderBy(x => x, StringComparer.Ordinal);
+        var views = currencies.Where(c => query.Currency == null || c == query.Currency).Select(currency =>
+        {
+            var s = sales.Where(x => x.Currency == currency).ToArray();
+            var r = refunds.Where(x => x.Currency == currency).ToArray();
+            var ps = oldSales.Where(x => x.Currency == currency).ToArray();
+            var pr = oldRefunds.Where(x => x.Currency == currency).ToArray();
+            var gross = s.Sum(x => x.TotalCents); var oldGross = ps.Sum(x => x.TotalCents);
+            var count = s.Sum(x => x.TransactionCount); var oldCount = ps.Sum(x => x.TransactionCount);
+            var refund = r.Sum(x => x.AmountCents); var oldRefund = pr.Sum(x => x.AmountCents);
+            var currentSeries = FoldSeries(s, r, x => SeriesIndex(query.Period, start, DateOnly.FromDateTime(LocalTime(x, TimeZoneInfo.Utc)), LocalTime(x, TimeZoneInfo.Utc).Hour), keys.Length);
+            var previousStart = DateOnly.FromDateTime(previousFrom);
+            var previousSeries = FoldSeries(ps, pr, x => SeriesIndex(query.Period, previousStart, DateOnly.FromDateTime(LocalTime(x, TimeZoneInfo.Utc)), LocalTime(x, TimeZoneInfo.Utc).Hour), keys.Length);
+            var categoryRows = categories.Where(x => x.Currency == currency && x.TotalCents > 0).GroupBy(x => x.Key)
+                .Select(x => new { Key = x.Key, TotalCents = x.Sum(y => y.TotalCents) })
+                .OrderByDescending(x => x.TotalCents).ToArray();
+            var categoryTotal = categoryRows.Sum(x => x.TotalCents);
+            var categoryViews = categoryRows.Take(TopCategoryCount).Select(x => new CategoryShare(Guid.Parse(x.Key), categoryNames.GetValueOrDefault(Guid.Parse(x.Key), x.Key), x.TotalCents,
+                categoryTotal == 0 ? 0 : (int)(x.TotalCents * 10_000 / categoryTotal))).ToList();
+            var other = categoryRows.Skip(TopCategoryCount).Sum(x => x.TotalCents);
+            if (other > 0) categoryViews.Add(new CategoryShare(null, "Other", other, (int)(other * 10_000 / categoryTotal)));
+            var categoryGrowth = WithCategoryGrowth(categoryViews, PreviousCategoryAmounts(oldCategories, currency));
+            var refundByStore = storeRefunds.Where(x => x.Currency == currency).ToDictionary(x => x.Key, x => x.AmountCents);
+            var oldRefundByStore = oldStoreRefunds.Where(x => x.Currency == currency).ToDictionary(x => x.Key, x => x.AmountCents);
+            var oldNetByStore = oldStores.Where(x => x.Currency == currency).ToDictionary(x => x.Key, x => x.TotalCents - oldRefundByStore.GetValueOrDefault(x.Key));
+            var ranking = stores.Where(x => x.Currency == currency).Select(x => new StoreRank(Guid.Parse(x.Key), storeNames.GetValueOrDefault(Guid.Parse(x.Key), x.Key),
+                x.TotalCents - refundByStore.GetValueOrDefault(x.Key), x.TransactionCount, x.TransactionCount == 0 ? 0 : x.TotalCents / x.TransactionCount,
+                Compare(x.TotalCents - refundByStore.GetValueOrDefault(x.Key), oldNetByStore.GetValueOrDefault(x.Key)).ChangeBasisPoints))
+                .OrderByDescending(x => x.NetSalesCents).ThenBy(x => x.Name, StringComparer.Ordinal).Take(MaximumStoreRanking).ToArray();
+            return new ActivityCurrencyView(currency, Compare(gross - refund, oldGross - oldRefund), Compare(refund, oldRefund), Compare(count, oldCount),
+                Compare(count == 0 ? 0 : gross / count, oldCount == 0 ? 0 : oldGross / oldCount),
+                keys.Select((key, i) => new SeriesPoint(key, currentSeries[i], previousSeries[i])).ToArray(), categoryGrowth, ranking, null, null);
+        }).ToArray();
+        return ResponseMessage.Ok(new ActivityDashboardView(query.Period, "UTC", query.OrganizationId, query.StoreId, from, now, previousFrom, previousTo, views, now));
+    }
+
     public async Task<ResponseMessage> DiscountReportAsync(Guid organizationId, DashboardQuery query, CancellationToken ct)
     {
         var scope = await DashboardScopeAsync(organizationId, query, ct);
@@ -30,7 +105,7 @@ public sealed partial class AlphaService
     public async Task<ResponseMessage> CustomerReportAsync(Guid organizationId, DashboardQuery query, CancellationToken ct)
     {
         var scope = await DashboardScopeAsync(organizationId, query, ct);
-        var stats = await Repository.CustomerStatsAsync(scope, ct);
+        var stats = await Repository.CustomerStatsAsync(scope, null, ct);
         var top = new List<TopCustomer>();
         foreach (var currency in await Repository.SaleCurrenciesAsync(scope, ct)) top.AddRange(await Repository.TopCustomersAsync(scope, currency, TopCustomerCount, ct));
         // Only the snapshot name and id leave the server; contact details are never part of a report.
@@ -143,7 +218,7 @@ public sealed partial class AlphaService
         return ResponseMessage.Ok(new OverviewView(query.Period, currency, zone.Id, storeId, from, to, previousFrom, previousTo,
             Compare(net, oldNet), Compare(count, oldCount), Compare(basket, oldBasket),
             series.Select((key, i) => new SeriesPoint(key, currentSeries[i], previousSeries[i])).ToArray(), hourly,
-            await CategorySharesAsync(current, currency, ct), storeId.HasValue && request.Role == UserRole.Manager ? [] : await StoreRankingAsync(current, previous, currency, ct),
+            await CategorySharesAsync(current, previous, currency, ct), storeId.HasValue && request.Role == UserRole.Manager ? [] : await StoreRankingAsync(current, previous, currency, ct),
             DateTime.UtcNow));
     }
 
@@ -281,7 +356,23 @@ public sealed partial class AlphaService
         return values;
     }
 
-    private async Task<CategoryShare[]> CategorySharesAsync(ReportScope scope, string currency, CancellationToken ct)
+    // Previous-period gross per category key; selection stays on the current period, and "Other" gets whatever the listed categories leave.
+    private static Dictionary<string, long> PreviousCategoryAmounts(IEnumerable<SalesBucket> previous, string currency) =>
+        previous.Where(x => x.Currency == currency && x.TotalCents > 0).GroupBy(x => x.Key).ToDictionary(x => x.Key, x => x.Sum(y => y.TotalCents));
+
+    private static CategoryShare[] WithCategoryGrowth(IEnumerable<CategoryShare> shares, IReadOnlyDictionary<string, long> previous)
+    {
+        var items = shares.ToArray();
+        var named = items.Where(x => x.CategoryId.HasValue).Sum(x => previous.GetValueOrDefault(x.CategoryId!.Value.ToString()));
+        var other = previous.Values.Sum() - named;
+        return items.Select(x =>
+        {
+            var before = x.CategoryId is Guid id ? previous.GetValueOrDefault(id.ToString()) : other;
+            return x with { PreviousAmountCents = before, ChangeBasisPoints = Compare(x.AmountCents, before).ChangeBasisPoints };
+        }).ToArray();
+    }
+
+    private async Task<CategoryShare[]> CategorySharesAsync(ReportScope scope, ReportScope previousScope, string currency, CancellationToken ct)
     {
         var rows = (await Repository.SalesBucketsAsync(scope, "category", ct)).Where(x => x.Currency == currency && x.TotalCents > 0)
             .OrderByDescending(x => x.TotalCents).ThenBy(x => x.Key, StringComparer.Ordinal).ToArray();
@@ -292,7 +383,7 @@ public sealed partial class AlphaService
         var shares = rows.Take(TopCategoryCount).Select(x => new CategoryShare(Guid.Parse(x.Key), names.GetValueOrDefault(Guid.Parse(x.Key), x.Key), x.TotalCents, Share(x.TotalCents))).ToList();
         var other = rows.Skip(TopCategoryCount).Sum(x => x.TotalCents);
         if (other > 0) shares.Add(new CategoryShare(null, "Other", other, Share(other)));
-        return [.. shares];
+        return WithCategoryGrowth(shares, PreviousCategoryAmounts(await Repository.SalesBucketsAsync(previousScope, "category", ct), currency));
     }
 
     private async Task<StoreRank[]> StoreRankingAsync(ReportScope current, ReportScope previous, string currency, CancellationToken ct)

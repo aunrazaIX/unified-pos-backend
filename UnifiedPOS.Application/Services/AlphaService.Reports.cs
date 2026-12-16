@@ -11,6 +11,8 @@ public sealed partial class AlphaService
 {
     private const int MaximumReportDays = 366;
     private static readonly string[] ReportGroups = ["day", "hour", "store", "register", "cashier", "category"];
+    private static readonly string[] PeakHourGroups = ["store", "register", "cashier"];
+    private const int HoursPerDay = 24;
 
     public async Task<ResponseMessage> SalesReportAsync(Guid organizationId, ReportQuery query, CancellationToken ct) =>
         ResponseMessage.Ok(await BuildSalesReportAsync(organizationId, query, ct));
@@ -23,10 +25,12 @@ public sealed partial class AlphaService
         var report = await BuildSalesReportAsync(organizationId, query, ct);
         // Totals follow the rows with key "total"; empty cells mean unknown (for example cost with uncosted lines).
         var content = CsvExport.Build(["groupBy", "timeZoneId", "key", "label", "currency", "transactionCount", "totalCents", "subtotalCents", "taxCents", "cashCents", "cardCents", "averageBasketCents",
-                "discountCents", "discountedSalesCount", "costCents", "grossMarginCents", "costCoverageBasisPoints", "refundCents", "refundCount", "voidCount", "netSalesCents", "averageCheckoutSeconds", "activeRegisterMinutes"],
+                "discountCents", "discountedSalesCount", "costCents", "grossMarginCents", "costCoverageBasisPoints", "refundCents", "refundCount", "voidCount", "netSalesCents", "averageCheckoutSeconds", "activeRegisterMinutes",
+                "splitTenderCount", "splitTenderCents", "untenderedCount", "untenderedCents", "unitCount"],
             report.Rows.Concat(report.Totals).Select(x => (IReadOnlyList<object?>)[report.GroupBy, report.TimeZoneId, x.Key, x.Label, x.Currency, x.TransactionCount, x.TotalCents, x.SubtotalCents, x.TaxCents,
                 x.CashCents, x.CardCents, x.AverageBasketCents, x.DiscountCents, x.DiscountedSalesCount, x.CostCents, x.GrossMarginCents, x.CostCoverageBasisPoints, x.RefundCents,
-                x.RefundCount, x.VoidCount, x.NetSalesCents, x.AverageCheckoutSeconds, x.ActiveRegisterMinutes]));
+                x.RefundCount, x.VoidCount, x.NetSalesCents, x.AverageCheckoutSeconds, x.ActiveRegisterMinutes,
+                x.SplitTenderCount, x.SplitTenderCents, x.UntenderedCount, x.UntenderedCents, x.UnitCount]));
         return new CsvFile(content, $"sales-{report.GroupBy}-{report.From:yyyyMMdd}-{report.To:yyyyMMdd}.csv");
     }
 
@@ -81,9 +85,10 @@ public sealed partial class AlphaService
         var minutes = query.GroupBy is "hour" or "register" ? await ActiveMinutesAsync(scope, zone, query.GroupBy, ct) : null;
         var keys = sales.Keys.Union(refunds.Keys).ToArray();
         var labels = timed ? new Dictionary<Guid, string>() : await Repository.NamesAsync(query.GroupBy, keys.Select(x => Guid.Parse(x.Key)).Distinct().ToArray(), ct);
+        var peaks = PeakHourGroups.Contains(query.GroupBy) ? await PeakHoursAsync(scope, query.GroupBy, x => (x.Currency, x.Key), ct) : null;
         var rows = keys.OrderBy(x => x.Key, StringComparer.Ordinal).ThenBy(x => x.Currency, StringComparer.Ordinal)
-            .Select(k => ReportRow(k.Key, timed ? k.Key : labels.GetValueOrDefault(Guid.Parse(k.Key), k.Key), k.Currency, sales.GetValueOrDefault(k), refunds.GetValueOrDefault(k),
-                minutes == null ? null : minutes.GetValueOrDefault(k.Key)))
+            .Select(k => WithPeak(ReportRow(k.Key, timed ? k.Key : labels.GetValueOrDefault(Guid.Parse(k.Key), k.Key), k.Currency, sales.GetValueOrDefault(k), refunds.GetValueOrDefault(k),
+                minutes == null ? null : minutes.GetValueOrDefault(k.Key)), peaks, k))
             .ToArray();
         var totalSales = await Repository.SalesBucketsAsync(scope, "total", ct);
         var totalRefunds = await Repository.RefundBucketsAsync(scope, "total", ct);
@@ -100,7 +105,43 @@ public sealed partial class AlphaService
         return new(first.Currency, first.Key, items.Sum(x => x.TransactionCount), items.Sum(x => x.TotalCents), items.Sum(x => x.SubtotalCents), items.Sum(x => x.TaxCents),
             items.Sum(x => x.CashCents), items.Sum(x => x.CardCents), items.All(x => x.DiscountCents.HasValue) ? items.Sum(x => x.DiscountCents) : null,
             items.All(x => x.DiscountedSalesCount.HasValue) ? items.Sum(x => x.DiscountedSalesCount) : null, items.Sum(x => x.CostCents), items.Sum(x => x.LineCount),
-            items.Sum(x => x.UncostedLineCount), items.Sum(x => x.CheckoutSecondsTotal), items.Sum(x => x.TimedSalesCount));
+            items.Sum(x => x.UncostedLineCount), items.Sum(x => x.CheckoutSecondsTotal), items.Sum(x => x.TimedSalesCount),
+            SplitTenderCount: items.Sum(x => x.SplitTenderCount), SplitTenderCents: items.Sum(x => x.SplitTenderCents),
+            UntenderedCount: items.Sum(x => x.UntenderedCount), UntenderedCents: items.Sum(x => x.UntenderedCents), UnitCount: items.Sum(x => x.UnitCount));
+    }
+
+    private static SalesReportRow WithPeak<TKey>(SalesReportRow row, IReadOnlyDictionary<TKey, (int Hour, long NetCents)>? peaks, TKey key) where TKey : notnull =>
+        peaks != null && peaks.TryGetValue(key, out var peak) ? row with { PeakHour = peak.Hour, PeakHourNetSalesCents = peak.NetCents } : row;
+
+    // Each slot is converted with its own store's zone, so a cashier working in two zones is measured in the local hour of each sale.
+    // Only hours with activity compete; ties go to the earliest hour; a key with no completed sale has no peak.
+    private async Task<Dictionary<TKey, (int Hour, long NetCents)>> PeakHoursAsync<TKey>(ReportScope scope, string grouping, Func<HourlyNetBucket, TKey> keyOf, CancellationToken ct)
+        where TKey : notnull
+    {
+        var buckets = await Repository.HourlyNetBucketsAsync(scope, grouping, ct);
+        var storeIds = buckets.Select(x => x.StoreId).Distinct().ToArray();
+        var zones = storeIds.Length == 0 ? new Dictionary<Guid, TimeZoneInfo>()
+            : (await Repository.ListAsync<Location, Location>(x => storeIds.Contains(x.Id), x => x, storeIds.Length, ct)).ToDictionary(x => x.Id, StoreTimeZone);
+        var hours = new Dictionary<TKey, (long[] Net, bool[] Active, int Sales)>();
+        foreach (var bucket in buckets)
+        {
+            var key = keyOf(bucket);
+            var entry = hours.TryGetValue(key, out var existing) ? existing : (Net: new long[HoursPerDay], Active: new bool[HoursPerDay], Sales: 0);
+            var hour = LocalTime(bucket.Slot, zones.GetValueOrDefault(bucket.StoreId, TimeZoneInfo.Utc)).Hour;
+            entry.Net[hour] = checked(entry.Net[hour] + bucket.SalesCents - bucket.RefundCents);
+            entry.Active[hour] = true;
+            hours[key] = (entry.Net, entry.Active, entry.Sales + bucket.SalesCount);
+        }
+        var peaks = new Dictionary<TKey, (int Hour, long NetCents)>();
+        foreach (var (key, entry) in hours)
+        {
+            if (entry.Sales == 0) continue;
+            var best = -1;
+            for (var hour = 0; hour < HoursPerDay; hour++)
+                if (entry.Active[hour] && (best < 0 || entry.Net[hour] > entry.Net[best])) best = hour;
+            peaks[key] = (best, entry.Net[best]);
+        }
+        return peaks;
     }
 
     // Day and hour buckets use the store's zone when the report is pinned to one store, otherwise UTC; the response names the zone.
@@ -193,6 +234,7 @@ public sealed partial class AlphaService
             costed ? sale!.CostCents : null, costed ? checked(sale!.SubtotalCents - sale.CostCents) : null,
             lines == 0 ? null : (int)((long)(lines - sale!.UncostedLineCount) * 10_000 / lines),
             refunded, refund?.RefundCount ?? 0, refund?.VoidCount ?? 0, checked(total - refunded),
-            sale is { TimedSalesCount: > 0 } ? (int)(sale.CheckoutSecondsTotal / sale.TimedSalesCount) : null, activeMinutes);
+            sale is { TimedSalesCount: > 0 } ? (int)(sale.CheckoutSecondsTotal / sale.TimedSalesCount) : null, activeMinutes,
+            sale?.SplitTenderCount ?? 0, sale?.SplitTenderCents ?? 0, sale?.UntenderedCount ?? 0, sale?.UntenderedCents ?? 0, sale?.UnitCount ?? 0);
     }
 }

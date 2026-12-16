@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Authorization;
 using UnifiedPOS.Application.Common;
 using static UnifiedPOS.Application.DTOs.AlphaDTO;
 using static UnifiedPOS.Application.DTOs.InsightsDTO;
@@ -7,6 +8,12 @@ namespace UnifiedPOS.API.Controllers;
 
 public sealed partial class AlphaController
 {
+    [Authorize(Roles = "PlatformAdmin")]
+    [EndpointDescription("Platform activity across all organizations, or one organization/store. UTC today|week|month|year; all amounts are minor units and grouped by currency. Categories carry previousAmountCents and changeBasisPoints (null when the previous amount is 0). Finance and loyalty metrics are null.")]
+    [ProducesResponseType(typeof(Envelope<ActivityDashboardView>), 200)]
+    [HttpGet("platform/activity")]
+    public Task<ResponseMessage> Activity([FromQuery] ActivityQuery query, CancellationToken ct) => service.ActivityDashboardAsync(query, ct);
+
     [EndpointDescription("Discount usage per discount and currency for completed sales in [from, to), at most 366 days, plus per-currency totals and the number of manual-discount approvals granted. Owner/Admin and Platform organization-wide; Manager pinned to the selected store; Cashier 403.")]
     [ProducesResponseType(typeof(Envelope<DiscountReportView>), 200)]
     [HttpGet("organizations/{organizationId:guid}/reports/discounts")] public Task<ResponseMessage> DiscountReport(Guid organizationId, [FromQuery] DashboardQuery query, CancellationToken ct) => service.DiscountReportAsync(organizationId, query, ct);
@@ -15,7 +22,7 @@ public sealed partial class AlphaController
     [ProducesResponseType(typeof(Envelope<CustomerReportView>), 200)]
     [HttpGet("organizations/{organizationId:guid}/reports/customers")] public Task<ResponseMessage> CustomerReport(Guid organizationId, [FromQuery] DashboardQuery query, CancellationToken ct) => service.CustomerReportAsync(organizationId, query, ct);
 
-    [EndpointDescription("One-currency dashboard for today|week|month|year in the store zone (UTC organization-wide): net sales, transactions and average basket against the previous period, a series, 24 local hourly totals, top 5 categories plus Other and a store ranking. The previous period is the same length immediately before; today compares with the same weekday a week earlier.")]
+    [EndpointDescription("One-currency dashboard for today|week|month|year in the store zone (UTC organization-wide): net sales, transactions and average basket against the previous period, a series, 24 local hourly totals, top 5 categories plus Other (each with previousAmountCents and changeBasisPoints, null when the previous amount is 0) and a store ranking. The previous period is the same length immediately before; today compares with the same weekday a week earlier.")]
     [ProducesResponseType(typeof(Envelope<OverviewView>), 200)]
     [HttpGet("organizations/{organizationId:guid}/reports/overview")] public Task<ResponseMessage> Overview(Guid organizationId, [FromQuery] OverviewQuery query, CancellationToken ct) => service.OverviewAsync(organizationId, query, ct);
 

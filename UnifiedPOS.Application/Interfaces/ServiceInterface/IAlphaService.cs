@@ -90,6 +90,17 @@ public interface IAlphaService
     Task<ResponseMessage> DiscountReportAsync(Guid organizationId, Insights.DashboardQuery query, CancellationToken ct);
     Task<ResponseMessage> CustomerReportAsync(Guid organizationId, Insights.DashboardQuery query, CancellationToken ct);
     Task<ResponseMessage> OverviewAsync(Guid organizationId, Insights.OverviewQuery query, CancellationToken ct);
+    Task<ResponseMessage> ActivityDashboardAsync(Insights.ActivityQuery query, CancellationToken ct);
+    Task<ResponseMessage> PlatformDraftsAsync(Insights.PlatformDirectoryQuery query, bool completed, Pagination page, CancellationToken ct);
+    Task<ResponseMessage> PlatformSalesReportAsync(Insights.PlatformReportQuery query, Pagination page, CancellationToken ct);
+    Task<Insights.CsvFile> ExportPlatformSalesReportAsync(Insights.PlatformReportQuery query, CancellationToken ct);
+    Task<ResponseMessage> PlatformTopProductsAsync(Insights.PlatformReportQuery query, Pagination page, CancellationToken ct);
+    Task<Insights.CsvFile> ExportPlatformTopProductsAsync(Insights.PlatformReportQuery query, CancellationToken ct);
+    Task<ResponseMessage> PlatformDiscountReportAsync(Insights.PlatformReportQuery query, Pagination page, CancellationToken ct);
+    Task<ResponseMessage> PlatformCustomerReportAsync(Insights.PlatformReportQuery query, Pagination page, CancellationToken ct);
+    Task<ResponseMessage> PlatformTargetsAsync(Insights.PlatformTargetQuery query, Pagination page, CancellationToken ct);
+    Task<ResponseMessage> PlatformTargetProgressAsync(Insights.PlatformTargetQuery query, Pagination page, CancellationToken ct);
+    Task<ResponseMessage> PlatformExceptionsAsync(Insights.PlatformExceptionQuery query, Pagination page, CancellationToken ct);
     Task<ResponseMessage> TargetsAsync(Guid organizationId, Insights.TargetQuery query, CancellationToken ct);
     Task<ResponseMessage> SaveTargetAsync(Guid organizationId, Insights.TargetInput model, string key, CancellationToken ct);
     Task<ResponseMessage> TargetProgressAsync(Guid organizationId, Insights.TargetQuery query, CancellationToken ct);

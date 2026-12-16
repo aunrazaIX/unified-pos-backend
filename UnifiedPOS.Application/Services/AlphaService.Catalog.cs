@@ -99,6 +99,10 @@ public sealed partial class AlphaService
         }
         else store = await AdministrativeStoreAsync(model.StoreId, ct);
         var organizationId = store.OrganizationId;
+        if (model.InitialPriceCents.HasValue && (model.InitialPriceCents < 0 || model.InitialPriceCents > 10_000_000_000L || model.InitialPriceCurrency is not ("PKR" or "USD" or "EUR" or "GBP" or "AED" or "CAD" or "AUD")))
+            throw PosException.Invalid("Provide a valid initial price and supported currency.");
+        if (!model.InitialPriceCents.HasValue && model.InitialPriceCurrency != null) throw PosException.Invalid("Initial price is required with its currency.");
+
         if (model.RegisterId.HasValue && !await Repository.AnyAsync<Register>(x => x.Id == model.RegisterId && x.LocationId == store.Id, ct))
             throw PosException.Invalid("Register must belong to the target store.");
         if (model.ConfirmedSimilarIds.Length != 0)
@@ -122,7 +126,7 @@ public sealed partial class AlphaService
         var category = await Repository.FindAsync<Category>(x => x.OrganizationId == organizationId && x.Name == categoryName, ct);
         if (category == null) { category = new Category { OrganizationId = organizationId, Name = categoryName }; Repository.Add(category); }
         var product = new Product { OrganizationId = organizationId, SubmittedAtLocationId = model.StoreId, CategoryId = category.Id, Name = name, NormalizedName = normalized,
-            Sku = sku, Barcode = barcode, Description = model.Description.Trim(), IsTaxable = false, MinimumAge = 0, PendingReview = request.Role == UserRole.Cashier };
+            Sku = sku, Barcode = barcode, Description = model.Description.Trim(), PriceCents = model.InitialPriceCents, Currency = model.InitialPriceCurrency, IsTaxable = false, MinimumAge = 0, PendingReview = request.Role == UserRole.Cashier };
         Repository.Add(product);
         AuditOrganization(organizationId, "Alpha.Product.CreatedPending", product.Id, model.StoreId);
         return MapProduct(product, category.Name);

@@ -2,11 +2,31 @@ using UnifiedPOS.Application.Common;
 using UnifiedPOS.Domain.Entities;
 using UnifiedPOS.Domain.Enums;
 using static UnifiedPOS.Application.DTOs.AlphaDTO;
+using static UnifiedPOS.Application.DTOs.InsightsDTO;
 
 namespace UnifiedPOS.Application.Services;
 
 public sealed partial class AlphaService
 {
+    public async Task<ResponseMessage> PlatformDraftsAsync(PlatformDirectoryQuery query, bool completed, Pagination page, CancellationToken ct)
+    {
+        await PlatformFiltersAsync(query.OrganizationId, query.StoreId, query.RegisterId, query.CashierId, ct);
+        var from = query.From.HasValue ? Utc(query.From.Value) : (DateTime?)null;
+        var to = query.To.HasValue ? Utc(query.To.Value) : (DateTime?)null;
+        if (from.HasValue && to.HasValue && from >= to) throw PosException.Invalid("from must be before to.");
+        var search = page.SearchString?.Trim();
+        System.Linq.Expressions.Expression<Func<CheckoutDraft, bool>> filter = x =>
+            (query.OrganizationId == null || x.OrganizationId == query.OrganizationId) &&
+            (query.StoreId == null || x.StoreId == query.StoreId) &&
+            (query.RegisterId == null || x.RegisterId == query.RegisterId) &&
+            (query.CashierId == null || x.CashierId == query.CashierId) &&
+            (query.Currency == null || x.Currency == query.Currency) && x.DeletedOn == null &&
+            (completed ? x.CompletedOn != null : x.CompletedOn == null) &&
+            (from == null || (completed ? x.CompletedOn >= from : x.CreatedOn >= from)) &&
+            (to == null || (completed ? x.CompletedOn < to : x.CreatedOn < to)) &&
+            (search == null || search == "" || x.CashierName.Contains(search) || x.RegisterName.Contains(search) || (x.CustomerName != null && x.CustomerName.Contains(search)));
+        return ResponseMessage.Ok(await Repository.DraftsAsync(filter, page, ct));
+    }
     public async Task<ResponseMessage> DraftsAsync(Guid organizationId, Guid? storeId, bool completed, Pagination page, CancellationToken ct)
     {
         var scope = await ActivityScopeAsync(organizationId, storeId, ct);

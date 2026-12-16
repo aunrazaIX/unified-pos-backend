@@ -12,6 +12,43 @@ namespace UnifiedPOS.Tests;
 
 public partial class AlphaWorkflowTests
 {
+    [Fact]
+    public async Task PlatformReportsPageGloballyAndPreserveCurrencyAndScope()
+    {
+        using var f = await Fixture.Create();
+        var platform = await f.AddActor(UserRole.PlatformAdmin, true);
+        var service = f.For(platform.User, platform.Session);
+        var otherStore = new Location { OrganizationId = platform.User.OrganizationId, Name = "Other store", IsActive = true };
+        var otherRegister = new Register { LocationId = otherStore.Id, Name = "Other register" };
+        var otherSale = new CheckoutDraft { OrganizationId = platform.User.OrganizationId, StoreId = otherStore.Id,
+            RegisterId = otherRegister.Id, CashierId = platform.User.Id, Currency = "USD", CashierName = "Other cashier",
+            RegisterName = otherRegister.Name, CompletedOn = DateTime.UtcNow, TotalCents = 700, SubtotalCents = 700, LineCount = 1 };
+        var firstSale = new CheckoutDraft { OrganizationId = f.Actor.OrganizationId, StoreId = f.Store.Id,
+            RegisterId = f.Register.Id, CashierId = f.Actor.Id, Currency = "PKR", CashierName = "cashier",
+            RegisterName = f.Register.Name, CompletedOn = DateTime.UtcNow.AddMinutes(-1), TotalCents = 250, SubtotalCents = 250, LineCount = 1 };
+        f.Context.AddRange(otherStore, otherRegister, otherSale, firstSale);
+        await f.Context.SaveChangesAsync(); f.Context.ChangeTracker.Clear();
+        var page = Assert.IsType<DataListResponse<DraftView>>((await service.PlatformDraftsAsync(new(), true,
+            new Pagination { PageSize = 1 }, default)).data);
+        Assert.Equal(2, page.TotalCount);
+        Assert.Single(page.Items);
+        var second = Assert.IsType<DataListResponse<DraftView>>((await service.PlatformDraftsAsync(new(), true,
+            new Pagination { CurrentPage = 2, PageSize = 1 }, default)).data);
+        Assert.NotEqual(page.Items[0].Id, Assert.Single(second.Items).Id);
+        var scoped = Assert.IsType<DataListResponse<DraftView>>((await service.PlatformDraftsAsync(
+            new() { OrganizationId = platform.User.OrganizationId }, true, new(), default)).data);
+        Assert.Equal(otherSale.Id, Assert.Single(scoped.Items).Id);
+        var from = DateTime.UtcNow.AddHours(-1); var to = DateTime.UtcNow.AddHours(1);
+        var report = Assert.IsType<PlatformSalesReportView>((await service.PlatformSalesReportAsync(
+            new() { From = from, To = to }, new(), default)).data);
+        Assert.Equal(2, report.Rows.TotalCount);
+        Assert.Equal(2, report.Totals.Length);
+        Assert.Contains(report.Rows.Items, x => x.OrganizationId == f.Actor.OrganizationId && x.StoreId == f.Store.Id && x.Report.Currency == "PKR" && x.Report.NetSalesCents == 250);
+        Assert.Contains(report.Rows.Items, x => x.OrganizationId == platform.User.OrganizationId && x.StoreId == otherStore.Id && x.Report.Currency == "USD" && x.Report.NetSalesCents == 700);
+        await AssertStatus(400, () => service.PlatformDraftsAsync(new() { OrganizationId = f.Actor.OrganizationId, StoreId = otherStore.Id }, true, new(), default));
+        await AssertStatus(403, () => f.Service.PlatformDraftsAsync(new(), true, new(), default));
+    }
+
     private static ReportQuery Today(string groupBy = "day") => new() { From = DateTime.UtcNow.Date, To = DateTime.UtcNow.Date.AddDays(1), GroupBy = groupBy };
 
     [Fact]
