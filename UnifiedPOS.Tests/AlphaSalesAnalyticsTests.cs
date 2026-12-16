@@ -171,4 +171,31 @@ public partial class AlphaWorkflowTests
         var category = Assert.Single(Assert.IsType<OverviewView>((await owner.OverviewAsync(f.Actor.OrganizationId, new() { Period = "today" }, default)).data).Categories);
         Assert.Equal((250L, 100L, (int?)15_000), (category.AmountCents, category.PreviousAmountCents, category.ChangeBasisPoints));
     }
+
+    [SqlServerFact]
+    public async Task SqlServerOrganizationSalesReportGroupsByEntity()
+    {
+        var connection = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(Environment.GetEnvironmentVariable("POS_TEST_SQLSERVER"))
+        { InitialCatalog = "UnifiedPOS_AlphaTest_" + Guid.NewGuid().ToString("N") };
+        var options = new DbContextOptionsBuilder<UnifiedPOS.Infrastructure.Databases.POSContext>().UseSqlServer(connection.ConnectionString, sql => sql.EnableRetryOnFailure()).Options;
+        await using var cleanup = new UnifiedPOS.Infrastructure.Databases.POSContext(options);
+        try
+        {
+            using var f = await Fixture.Create(options);
+            await CompleteCashSaleAsync(f);
+            var (karachi, karachiRegister) = await AddKarachiStoreAsync(f);
+            await SeedCompletedSaleAsync(f, DateTime.UtcNow.Date.AddHours(5), 300, karachi.Id, karachiRegister.Id);
+            var owner = await OwnerAsync(f);
+            foreach (var (groupBy, rows) in new[] { ("store", 2), ("register", 2), ("cashier", 1), ("category", 1), ("day", 1) })
+            {
+                var report = Assert.IsType<SalesReportView>((await owner.SalesReportAsync(f.Actor.OrganizationId, Today(groupBy), default)).data);
+                Assert.Equal(rows, report.Rows.Length);
+                Assert.Equal(550L, Assert.Single(report.Totals).TotalCents);
+                Assert.NotEmpty((await owner.ExportSalesReportAsync(f.Actor.OrganizationId, Today(groupBy), default)).Content);
+            }
+            var manager = await SelectedManagerAsync(f);
+            Assert.Equal(250L, Assert.Single(Assert.IsType<SalesReportView>((await manager.SalesReportAsync(f.Actor.OrganizationId, Today("cashier"), default)).data).Rows).TotalCents);
+        }
+        finally { await cleanup.Database.EnsureDeletedAsync(); }
+    }
 }

@@ -10,8 +10,8 @@ public sealed partial class AlphaRepository
         (await (from d in ScopedSales(scope)
                 join a in context.Set<CheckoutDraftDiscount>().AsNoTracking() on d.Id equals a.CheckoutDraftId
                 group new { a.Name, a.AmountCents } by new { a.DiscountId, a.Source, d.Currency,
-                    OrganizationId = scope.IncludeIdentifiers ? d.OrganizationId : Guid.Empty,
-                    StoreId = scope.IncludeIdentifiers ? d.StoreId : Guid.Empty } into g
+                    // A projected Guid.Empty literal reaches SQL Server as nvarchar; without identifiers the organization column is constant.
+                    d.OrganizationId, StoreId = scope.IncludeIdentifiers ? d.StoreId : d.OrganizationId } into g
                 select new { g.Key.DiscountId, g.Key.Source, g.Key.Currency, g.Key.OrganizationId, g.Key.StoreId,
                     Name = g.Max(x => x.Name), Uses = g.Count(), Amount = g.Sum(x => x.AmountCents) })
             .ToListAsync(ct))

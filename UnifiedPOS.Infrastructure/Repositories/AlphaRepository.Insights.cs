@@ -124,8 +124,10 @@ public sealed partial class AlphaRepository
         {
             f.Sale.Currency,
             f.Split, f.Untendered, f.Units,
-            OrganizationId = scope.IncludeIdentifiers ? f.Sale.OrganizationId : Guid.Empty,
-            StoreId = scope.IncludeIdentifiers ? f.Sale.StoreId : Guid.Empty,
+            // Without identifiers the scope is one organization, so its column is a constant placeholder; a projected Guid.Empty
+            // literal is sent as nvarchar by SQL Server and fails to materialize as a Guid.
+            OrganizationId = f.Sale.OrganizationId,
+            StoreId = scope.IncludeIdentifiers ? f.Sale.StoreId : f.Sale.OrganizationId,
             // Non-entity groupings key on the organization column (constant within the scope) so every branch stays a uniqueidentifier.
             Id = grouping == "store" ? f.Sale.StoreId : grouping == "register" ? f.Sale.RegisterId : grouping == "cashier" ? f.Sale.CashierId : f.Sale.OrganizationId,
             Year = useSlot ? f.Sale.CompletedOn!.Value.Year : 0, Month = useSlot ? f.Sale.CompletedOn!.Value.Month : 0, Day = useSlot ? f.Sale.CompletedOn!.Value.Day : 0,
@@ -154,7 +156,7 @@ public sealed partial class AlphaRepository
         var lines = from d in sales
                     join l in context.Set<CheckoutDraftLine>().AsNoTracking() on d.Id equals l.CheckoutDraftId
                     join p in context.Set<Product>().AsNoTracking() on l.ProductId equals p.Id
-                    select new { SaleId = d.Id, d.Currency, p.CategoryId, OrganizationId = platform ? d.OrganizationId : Guid.Empty, StoreId = platform ? d.StoreId : Guid.Empty,
+                    select new { SaleId = d.Id, d.Currency, p.CategoryId, OrganizationId = d.OrganizationId, StoreId = platform ? d.StoreId : d.OrganizationId,
                         Amount = l.UnitPriceCents * l.Quantity, Cost = (l.UnitCostCents ?? 0) * l.Quantity, Uncosted = l.UnitCostCents == null ? 1 : 0, Units = (long)l.Quantity };
         var rows = await lines.GroupBy(x => new { x.Currency, x.CategoryId, x.OrganizationId, x.StoreId }).Select(g => new SaleAggregate
         {
@@ -167,8 +169,8 @@ public sealed partial class AlphaRepository
                              join l in context.Set<CheckoutDraftLine>().AsNoTracking() on f.Sale.Id equals l.CheckoutDraftId
                              join p in context.Set<Product>().AsNoTracking() on l.ProductId equals p.Id
                              where f.Split == 1 || f.Untendered == 1
-                             select new { SaleId = f.Sale.Id, f.Sale.Currency, p.CategoryId, OrganizationId = platform ? f.Sale.OrganizationId : Guid.Empty,
-                                 StoreId = platform ? f.Sale.StoreId : Guid.Empty, f.Sale.TotalCents, f.Split, f.Untendered })
+                             select new { SaleId = f.Sale.Id, f.Sale.Currency, p.CategoryId, OrganizationId = f.Sale.OrganizationId,
+                                 StoreId = platform ? f.Sale.StoreId : f.Sale.OrganizationId, f.Sale.TotalCents, f.Split, f.Untendered })
             .Distinct()
             .GroupBy(x => new { x.Currency, x.CategoryId, x.OrganizationId, x.StoreId }).Select(g => new SaleAggregate
             {
@@ -209,8 +211,8 @@ public sealed partial class AlphaRepository
         {
             var lines = from r in refunds join l in context.Set<AlphaRefundLine>().AsNoTracking() on r.Id equals l.RefundId
                         select new { r.Id, r.Currency, l.CategoryId, l.AmountCents, r.Kind,
-                            OrganizationId = scope.IncludeIdentifiers ? r.OrganizationId : Guid.Empty,
-                            StoreId = scope.IncludeIdentifiers ? r.StoreId : Guid.Empty };
+                            OrganizationId = r.OrganizationId,
+                            StoreId = scope.IncludeIdentifiers ? r.StoreId : r.OrganizationId };
             var categories = await lines.GroupBy(x => new { x.Currency, x.CategoryId, x.OrganizationId, x.StoreId }).Select(g => new RefundAggregate
             {
                 Currency = g.Key.Currency, Id = g.Key.CategoryId, OrganizationId = g.Key.OrganizationId, StoreId = g.Key.StoreId, Amount = g.Sum(x => x.AmountCents),
@@ -224,8 +226,8 @@ public sealed partial class AlphaRepository
         var rows = await refunds.Select(x => new
         {
             x.Currency,
-            OrganizationId = scope.IncludeIdentifiers ? x.OrganizationId : Guid.Empty,
-            StoreId = scope.IncludeIdentifiers ? x.StoreId : Guid.Empty,
+            OrganizationId = x.OrganizationId,
+            StoreId = scope.IncludeIdentifiers ? x.StoreId : x.OrganizationId,
             Id = grouping == "store" ? x.StoreId : grouping == "register" ? x.RegisterId : grouping == "cashier" ? x.SaleCashierId : x.OrganizationId,
             Year = useSlot ? x.CreatedOn.Year : 0, Month = useSlot ? x.CreatedOn.Month : 0, Day = useSlot ? x.CreatedOn.Day : 0,
             Hour = useSlot ? x.CreatedOn.Hour : 0, Quarter = useSlot ? x.CreatedOn.Minute / 15 : 0,
