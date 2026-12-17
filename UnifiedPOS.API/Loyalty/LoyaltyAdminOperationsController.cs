@@ -5,9 +5,9 @@ using UnifiedPOS.Application.Interfaces.ServiceInterface;
 
 namespace UnifiedPOS.API.Loyalty;
 
-/// <summary>Raffles, promotions and the daily jobs. Owners and admins change them; platform admins may read.</summary>
+/// <summary>Raffles, promotions and the daily jobs. Owners, admins and platform admins.</summary>
 [LoyaltyApi, ApiController, Produces("application/json")]
-[Authorize(Roles = LoyaltyAdminController.AdminReadRoles)]
+[Authorize(Roles = LoyaltyAdminController.AdminRoles)]
 [Route(LoyaltyApiAttribute.RoutePrefix + "/admin")]
 public sealed class LoyaltyAdminOperationsController(
     ILoyaltyRaffleAdminService raffles,

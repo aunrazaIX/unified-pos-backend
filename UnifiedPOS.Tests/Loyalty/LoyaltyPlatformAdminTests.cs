@@ -5,7 +5,7 @@ using UnifiedPOS.Domain.Loyalty.Errors;
 
 namespace UnifiedPOS.Tests.Loyalty;
 
-/// <summary>Platform admins read the organization they name (read-only); they never change loyalty data.</summary>
+/// <summary>Platform admins work on the organization they name with the rights of its owners and admins.</summary>
 public class LoyaltyPlatformAdminTests
 {
     private static readonly Guid PlatformUser = Guid.NewGuid();
@@ -47,32 +47,29 @@ public class LoyaltyPlatformAdminTests
     }
 
     [Fact]
-    public async Task Platform_admin_cannot_change_anything()
+    public async Task Platform_admin_changes_settings_stores_and_points_of_the_named_organization()
     {
         var h = new LoyaltyHarness();
         var store = await h.AddStoreAsync();
         var member = await h.AddMemberAsync();
         var program = h.ProgramAdminAs(PlatformUser, UserRole.PlatformAdmin);
 
-        var attempts = new Func<Task>[]
-        {
-            () => program.UpdateSettingsAsync(new Dictionary<string, string>(), default),
-            () => program.UpdateStoreProfileAsync(store.Id, new StoreProfileInput("ABC", 100, true), default),
-            () => program.RunJobAsync(JobNames.Daily[0], default),
-            () => h.CustomerAdminAs(PlatformUser, UserRole.PlatformAdmin).AdjustAsync(member.CustomerId, 10, "reason", default),
-            () => h.RefundsAs(PlatformUser, UserRole.PlatformAdmin).LogAsync(Guid.NewGuid(), 100, "note", default),
-            () => h.RefundsAs(PlatformUser, UserRole.PlatformAdmin).ApproveAsync(Guid.NewGuid(), null, null, default),
-            () => h.RefundsAs(PlatformUser, UserRole.PlatformAdmin).RejectAsync(Guid.NewGuid(), default),
-            () => h.RafflesAs(PlatformUser, UserRole.PlatformAdmin).DrawAsync(Guid.NewGuid(), default),
-            () => h.PromotionsAs(PlatformUser, UserRole.PlatformAdmin).DeactivateAsync(Guid.NewGuid(), default),
-        };
+        var updated = await program.UpdateStoreProfileAsync(store.Id, new StoreProfileInput("abc", 100, true), default);
+        updated.Store.Code.Should().Be("ABC");
 
-        foreach (var attempt in attempts)
-        {
-            // Some services refuse with the POS rule (PosException 403), the rest with the loyalty FORBIDDEN code; both are 403.
-            var failure = await attempt.Should().ThrowAsync<Exception>();
-            (failure.Which is DomainError { Code: ErrorCodes.Forbidden } || failure.Which is PosException { StatusCode: 403 }).Should().BeTrue();
-        }
+        var adjustment = await h.CustomerAdminAs(PlatformUser, UserRole.PlatformAdmin).AdjustAsync(member.CustomerId, 10, "goodwill", default);
+        adjustment.BalanceAfter.Should().Be(adjustment.BalanceBefore + 10);
+    }
+
+    [Fact]
+    public async Task Platform_admin_changes_only_the_organization_it_names()
+    {
+        var h = new LoyaltyHarness();
+        var member = await h.AddMemberAsync();
+
+        var elsewhere = h.CustomerAdminAs(PlatformUser, UserRole.PlatformAdmin, Guid.NewGuid());
+        var failure = await CodeOfAsync(() => elsewhere.AdjustAsync(member.CustomerId, 10, "goodwill", default));
+        failure.Code.Should().BeOneOf(ErrorCodes.NotFound, ErrorCodes.CustomerNotFound);
     }
 
     [Fact]

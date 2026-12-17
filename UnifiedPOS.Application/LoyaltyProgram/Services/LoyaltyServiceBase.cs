@@ -18,22 +18,14 @@ public abstract class LoyaltyServiceBase(IUnitOfWork uow, IRequestContext reques
     private const int HttpForbidden = 403;
     private const int HttpNotFound = 404;
 
-    protected bool IsAdmin => request.Role is UserRole.Owner or UserRole.Admin;
-
-    /// <summary>Platform admins see the organization named by the request, read-only and across all its stores.</summary>
+    /// <summary>Platform admins work on the organization named by the request, across all its stores.</summary>
     protected bool IsPlatform => request.Role == UserRole.PlatformAdmin;
 
-    /// <summary>Owners, admins and platform admins; for screens that only read organization-wide data.</summary>
-    protected void EnsureAdminRead()
-    {
-        if (!IsAdmin && !IsPlatform)
-        {
-            throw new DomainError(ErrorCodes.Forbidden, "Access denied.");
-        }
-    }
+    /// <summary>Owners, admins and platform admins: everything the organization's administrators may do.</summary>
+    protected bool IsAdmin => request.Role is UserRole.Owner or UserRole.Admin or UserRole.PlatformAdmin;
 
-    /// <summary>Owners, admins, managers and platform admins; for reads that managers may do for their own store.</summary>
-    protected void EnsureStaffRead()
+    /// <summary>Owners, admins, managers and platform admins; for work managers may do for their own store.</summary>
+    protected void EnsureStaff()
     {
         if (!IsManager && !IsPlatform)
         {
@@ -41,7 +33,7 @@ public abstract class LoyaltyServiceBase(IUnitOfWork uow, IRequestContext reques
         }
     }
 
-    /// <summary>Owners and admins only; everyone else gets <c>FORBIDDEN</c>.</summary>
+    /// <summary>Owners, admins and platform admins only; everyone else gets <c>FORBIDDEN</c>.</summary>
     protected void EnsureAdmin()
     {
         if (!IsAdmin)
@@ -56,7 +48,7 @@ public abstract class LoyaltyServiceBase(IUnitOfWork uow, IRequestContext reques
     /// </summary>
     protected async Task<Guid?> ScopedStoreIdAsync(Guid? storeId, CancellationToken ct)
     {
-        if ((IsAdmin || IsPlatform) && storeId is null)
+        if (IsAdmin && storeId is null)
         {
             return null;
         }

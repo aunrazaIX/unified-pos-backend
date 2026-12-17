@@ -23,7 +23,7 @@ public sealed class LoyaltyRefundService(
     /// <summary>Exceptions newest first, optionally by status and by the store of the sale. Managers see their own store's.</summary>
     public async Task<IReadOnlyList<RefundExceptionSummary>> ListAsync(RefundExceptionStatus? status, Guid? storeId, CancellationToken ct)
     {
-        EnsureStaffRead();
+        EnsureStaff();
         var store = await ScopedStoreIdAsync(storeId, ct);
         return await uow.LoyaltyAdminRepository.ListRefundExceptionsAsync(OrgId, status, store, ct);
     }
@@ -31,7 +31,7 @@ public sealed class LoyaltyRefundService(
     /// <summary>Logs a refund on a member sale with the suggested point changes (BR-V03).</summary>
     public async Task<RefundExceptionSummary> LogAsync(Guid transactionId, long refundCents, string note, CancellationToken ct)
     {
-        RequireManager();
+        EnsureStaff();
         if (string.IsNullOrWhiteSpace(note) || note.Length > MaxNoteLength)
         {
             throw new DomainError(ErrorCodes.ValidationError, $"A note is required (at most {MaxNoteLength} characters).");

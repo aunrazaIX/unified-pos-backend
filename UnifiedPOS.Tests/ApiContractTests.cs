@@ -119,21 +119,12 @@ public class ApiContractTests
         Assert.Null(typeof(LoyaltyAdminController).GetCustomAttribute<AllowAnonymousAttribute>());
         var adminOnly = typeof(LoyaltyAdminController).GetMethods().Where(x => x.GetCustomAttributes<AuthorizeAttribute>().Any()).ToArray();
         Assert.Equal(9, adminOnly.Length);
-        Assert.All(adminOnly, x => Assert.Equal(
-            x.GetCustomAttribute<HttpGetAttribute>() != null ? "Owner,Admin,PlatformAdmin" : "Owner,Admin",
-            x.GetCustomAttribute<AuthorizeAttribute>()!.Roles));
+        Assert.All(adminOnly, x => Assert.Equal("Owner,Admin,PlatformAdmin", x.GetCustomAttribute<AuthorizeAttribute>()!.Roles));
 
-        // Raffles, promotions and jobs: owners and admins change them, platform admins read.
+        // Raffles, promotions and jobs: owners, admins and platform admins (the latter name the organization in X-Organization-Id).
         var operations = typeof(LoyaltyAdminOperationsController).GetCustomAttribute<AuthorizeAttribute>();
         Assert.Equal("Owner,Admin,PlatformAdmin", operations?.Roles);
         Assert.Null(typeof(LoyaltyAdminOperationsController).GetCustomAttribute<AllowAnonymousAttribute>());
-        // Platform admins read only: every action that changes data narrows the controller's roles to owners and admins.
-        var changes = typeof(LoyaltyAdminOperationsController)
-            .GetMethods(BindingFlags.Instance | BindingFlags.DeclaredOnly | BindingFlags.Public)
-            .Where(x => x.GetCustomAttribute<HttpGetAttribute>() == null).ToArray();
-        Assert.Equal(5, changes.Length);
-        Assert.All(changes, x => Assert.Equal("Owner,Admin", x.GetCustomAttribute<AuthorizeAttribute>()?.Roles));
-
         // Stores and offers are public reads, so the app can show them before sign-in.
         Assert.NotNull(typeof(LoyaltyCatalogController).GetCustomAttribute<AllowAnonymousAttribute>());
         var catalogActions = typeof(LoyaltyCatalogController).GetMethods(BindingFlags.Instance | BindingFlags.DeclaredOnly | BindingFlags.Public);
