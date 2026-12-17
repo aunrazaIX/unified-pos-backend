@@ -20,6 +20,27 @@ public abstract class LoyaltyServiceBase(IUnitOfWork uow, IRequestContext reques
 
     protected bool IsAdmin => request.Role is UserRole.Owner or UserRole.Admin;
 
+    /// <summary>Platform admins see the organization named by the request, read-only and across all its stores.</summary>
+    protected bool IsPlatform => request.Role == UserRole.PlatformAdmin;
+
+    /// <summary>Owners, admins and platform admins; for screens that only read organization-wide data.</summary>
+    protected void EnsureAdminRead()
+    {
+        if (!IsAdmin && !IsPlatform)
+        {
+            throw new DomainError(ErrorCodes.Forbidden, "Access denied.");
+        }
+    }
+
+    /// <summary>Owners, admins, managers and platform admins; for reads that managers may do for their own store.</summary>
+    protected void EnsureStaffRead()
+    {
+        if (!IsManager && !IsPlatform)
+        {
+            throw new DomainError(ErrorCodes.Forbidden, "Access denied.");
+        }
+    }
+
     /// <summary>Owners and admins only; everyone else gets <c>FORBIDDEN</c>.</summary>
     protected void EnsureAdmin()
     {
@@ -35,7 +56,7 @@ public abstract class LoyaltyServiceBase(IUnitOfWork uow, IRequestContext reques
     /// </summary>
     protected async Task<Guid?> ScopedStoreIdAsync(Guid? storeId, CancellationToken ct)
     {
-        if (IsAdmin && storeId is null)
+        if ((IsAdmin || IsPlatform) && storeId is null)
         {
             return null;
         }
@@ -47,7 +68,9 @@ public abstract class LoyaltyServiceBase(IUnitOfWork uow, IRequestContext reques
     {
         try
         {
-            return await LocationAsync(storeId, ct);
+            return IsPlatform
+                ? await uow.OrganizationRepository.FindLocationAsync(x => x.Id == storeId && x.OrganizationId == OrgId, ct) ?? throw PosException.Missing()
+                : await LocationAsync(storeId, ct);
         }
         catch (PosException failure) when (failure.StatusCode == HttpForbidden)
         {

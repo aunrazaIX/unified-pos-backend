@@ -26,7 +26,7 @@ public sealed class LoyaltyRaffleAdminService(
     /// <summary>Every period, newest first, with its pool and winners.</summary>
     public async Task<IReadOnlyList<RaffleSummary>> ListAsync(CancellationToken ct)
     {
-        EnsureAdmin();
+        EnsureAdminRead();
         var raffles = await uow.LoyaltyProgramRepository.ListRafflesAsync(OrgId, ct);
         var pools = (await uow.LoyaltyProgramRepository.ListPoolsAsync(OrgId, ct)).ToLookup(p => p.RaffleId);
         var winners = (await uow.LoyaltyProgramRepository.ListWinnersAsync(OrgId, ct)).ToLookup(x => x.Winner.RaffleId);
@@ -43,7 +43,7 @@ public sealed class LoyaltyRaffleAdminService(
     /// <summary>The period's participants, most entries first, at the period's points per entry.</summary>
     public async Task<IReadOnlyList<RaffleEntrySummary>> EntriesAsync(Guid raffleId, CancellationToken ct)
     {
-        EnsureAdmin();
+        EnsureAdminRead();
         var raffle = await uow.LoyaltyProgramRepository.FindRaffleAsync(OrgId, raffleId, ct, tracked: false)
             ?? throw new DomainError(ErrorCodes.NotFound, "Raffle not found.");
         var totals = await uow.LoyaltyProgramRepository.ListContributionTotalsAsync(raffleId, activeOnly: false, ct);

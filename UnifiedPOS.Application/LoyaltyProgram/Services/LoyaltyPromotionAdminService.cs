@@ -16,13 +16,13 @@ public sealed class LoyaltyPromotionAdminService(
     /// <summary>All promotions, newest first, including inactive and past ones.</summary>
     public async Task<IReadOnlyList<Promotion>> ListAsync(CancellationToken ct)
     {
-        EnsureAdmin();
+        EnsureAdminRead();
         return await uow.LoyaltyProgramRepository.ListPromotionsAsync(OrgId, null, null, ct);
     }
 
     public async Task<Promotion> GetAsync(Guid promotionId, CancellationToken ct)
     {
-        EnsureAdmin();
+        EnsureAdminRead();
         return await uow.LoyaltyProgramRepository.FindPromotionAsync(OrgId, promotionId, ct, tracked: false)
             ?? throw new DomainError(ErrorCodes.NotFound, "Promotion not found.");
     }

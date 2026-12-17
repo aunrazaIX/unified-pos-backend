@@ -8,7 +8,8 @@ using UnifiedPOS.Domain.Loyalty.Entities;
 namespace UnifiedPOS.API.Loyalty;
 
 /// <summary>
-/// Program administration for staff. Managers see customers and reports and log refunds for their own store; settings,
+/// Program administration for staff. Platform admins read any organization by sending <c>X-Organization-Id</c>; they
+/// cannot change anything. Managers see customers and reports and log refunds for their own store; settings,
 /// store profiles, adjustments, refund decisions and the ledger check are for owners and admins.
 /// </summary>
 [LoyaltyApi, ApiController, Produces("application/json")]
@@ -19,12 +20,13 @@ public sealed class LoyaltyAdminController(
     ILoyaltyCustomerAdminService customers,
     ILoyaltyRefundService refunds) : ControllerBase
 {
-    public const string StaffRoles = "Owner,Admin,Manager";
+    public const string StaffRoles = "Owner,Admin,Manager,PlatformAdmin";
     public const string AdminRoles = "Owner,Admin";
+    public const string AdminReadRoles = "Owner,Admin,PlatformAdmin";
     public const int DefaultPageSize = 50;
 
     /// <summary>Every setting with its value, default and decision status (CONFIRMED, ASSUMED, OPEN).</summary>
-    [HttpGet("settings"), Authorize(Roles = AdminRoles)]
+    [HttpGet("settings"), Authorize(Roles = AdminReadRoles)]
     public async Task<SettingsResponse> GetSettings(CancellationToken ct) =>
         new((await program.ListSettingsAsync(ct)).Select(s => s.ToResponse()).ToList());
 
@@ -35,11 +37,11 @@ public sealed class LoyaltyAdminController(
             .Select(s => s.ToResponse()).ToList());
 
     /// <summary>The organization's POS stores with their loyalty profile.</summary>
-    [HttpGet("stores"), Authorize(Roles = AdminRoles)]
+    [HttpGet("stores"), Authorize(Roles = AdminReadRoles)]
     public async Task<IReadOnlyList<StoreResponse>> ListStores(CancellationToken ct) =>
         (await program.ListStoresAsync(ct)).Select(s => s.ToResponse()).ToList();
 
-    [HttpGet("stores/{id:guid}"), Authorize(Roles = AdminRoles)]
+    [HttpGet("stores/{id:guid}"), Authorize(Roles = AdminReadRoles)]
     public async Task<StoreResponse> GetStore(Guid id, CancellationToken ct) =>
         (await program.GetStoreAsync(id, ct)).ToResponse();
 
@@ -99,7 +101,7 @@ public sealed class LoyaltyAdminController(
     /// Checks the ledger invariants for every customer: each lot holds the sum of its entries, only active lots hold
     /// points, and every balance equals the points in active lots. Empty when all hold.
     /// </summary>
-    [HttpGet("ledger/check"), Authorize(Roles = AdminRoles)]
+    [HttpGet("ledger/check"), Authorize(Roles = AdminReadRoles)]
     public async Task<LedgerCheckResponse> CheckLedger(CancellationToken ct)
     {
         var violations = await program.CheckLedgerAsync(ct);

@@ -30,7 +30,7 @@ public sealed class LoyaltyProgramAdminService(
     /// <summary>Every setting with its value, default and decision status (for the admin settings screen).</summary>
     public async Task<IReadOnlyList<SettingValue>> ListSettingsAsync(CancellationToken ct)
     {
-        EnsureAdmin();
+        EnsureAdminRead();
         var rows = await uow.LoyaltyAdminRepository.ListSettingsAsync(OrgId, ct);
         var values = ProgramSettingsSnapshot.FromJsonValues(rows.ToDictionary(r => r.Key, r => r.Value.Value)).ToJsonValues();
         var defaults = ProgramSettingsSnapshot.Defaults.ToJsonValues();
@@ -87,14 +87,14 @@ public sealed class LoyaltyProgramAdminService(
 
     public async Task<IReadOnlyList<StoreView>> ListStoresAsync(CancellationToken ct)
     {
-        EnsureAdmin();
+        EnsureAdminRead();
         var settings = await settingsService.GetAsync(OrgId, ct);
         return (await uow.LoyaltyAdminRepository.ListStoresAsync(OrgId, ct)).Select(s => ToView(s, settings)).ToList();
     }
 
     public async Task<StoreView> GetStoreAsync(Guid storeId, CancellationToken ct)
     {
-        EnsureAdmin();
+        EnsureAdminRead();
         var store = await uow.LoyaltyAdminRepository.FindStoreAsync(OrgId, storeId, ct)
             ?? throw new DomainError(ErrorCodes.NotFound, "Store not found.");
         return ToView(store, await settingsService.GetAsync(OrgId, ct));
@@ -136,7 +136,7 @@ public sealed class LoyaltyProgramAdminService(
     /// <summary>The broken ledger invariants of the organization's customers; empty when all hold.</summary>
     public async Task<IReadOnlyList<InvariantViolation>> CheckLedgerAsync(CancellationToken ct)
     {
-        EnsureAdmin();
+        EnsureAdminRead();
         var violations = await ledger.CheckInvariantsAsync(OrgId, null, ct);
         if (violations.Count > 0)
         {
@@ -156,7 +156,7 @@ public sealed class LoyaltyProgramAdminService(
     /// <param name="to">Last local date (inclusive); defaults to today.</param>
     public async Task<ReportSummary> SummaryAsync(DateOnly? from, DateOnly? to, Guid? storeId, CancellationToken ct)
     {
-        RequireManager();
+        EnsureStaffRead();
         var store = await ScopedStoreIdAsync(storeId, ct);
         var settings = await settingsService.GetAsync(OrgId, ct);
         var last = to ?? ExpiryCalculator.LocalDate(clock.GetUtcNow(), settings.TimeZone);

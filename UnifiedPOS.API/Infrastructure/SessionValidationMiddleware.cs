@@ -22,7 +22,7 @@ public sealed class SessionValidationMiddleware(RequestDelegate next)
                 || session.RegisterId?.ToString() != context.User.FindFirst(JwtClaims.RegisterId)?.Value
                 || user.Role.ToString() != context.User.FindFirst(JwtClaims.Role)?.Value)
             { await RejectAsync(context); return; }
-            if (user.Role == UnifiedPOS.Domain.Enums.UserRole.PlatformAdmin && !context.Request.Path.StartsWithSegments("/api/v1/alpha") && !context.Request.Path.StartsWithSegments("/api/v1/auth") && !IsCatalogReviewRequest(context.Request))
+            if (user.Role == UnifiedPOS.Domain.Enums.UserRole.PlatformAdmin && !context.Request.Path.StartsWithSegments("/api/v1/alpha") && !context.Request.Path.StartsWithSegments("/api/v1/auth") && !IsCatalogReviewRequest(context.Request) && !IsLoyaltyAdminRead(context.Request))
             { context.Response.StatusCode = 403; await context.Response.WriteAsJsonAsync(new ProblemDetails { Status = 403, Title = "Forbidden", Detail = "Use the scoped platform administration API or catalog review endpoints." }); return; }
             if (user.Role == UnifiedPOS.Domain.Enums.UserRole.Manager && !session.SelectedStoreId.HasValue)
             {
@@ -46,6 +46,10 @@ public sealed class SessionValidationMiddleware(RequestDelegate next)
         }
         await next(context);
     }
+
+    /// <summary>Platform admins may read the loyalty administration screens of one organization; writes stay refused.</summary>
+    private static bool IsLoyaltyAdminRead(HttpRequest request) =>
+        HttpMethods.IsGet(request.Method) && request.Path.StartsWithSegments("/api/v1/loyalty/admin", StringComparison.OrdinalIgnoreCase);
 
     private static bool IsCatalogReviewRequest(HttpRequest request)
     {

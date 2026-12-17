@@ -23,7 +23,7 @@ public sealed class LoyaltyRefundService(
     /// <summary>Exceptions newest first, optionally by status and by the store of the sale. Managers see their own store's.</summary>
     public async Task<IReadOnlyList<RefundExceptionSummary>> ListAsync(RefundExceptionStatus? status, Guid? storeId, CancellationToken ct)
     {
-        RequireManager();
+        EnsureStaffRead();
         var store = await ScopedStoreIdAsync(storeId, ct);
         return await uow.LoyaltyAdminRepository.ListRefundExceptionsAsync(OrgId, status, store, ct);
     }

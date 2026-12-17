@@ -114,17 +114,25 @@ public class ApiContractTests
 
         // Administration: staff roles only; each action that needs more says so (attributes stack, so it can only narrow).
         var admin = typeof(LoyaltyAdminController).GetCustomAttribute<AuthorizeAttribute>();
-        Assert.Equal("Owner,Admin,Manager", admin?.Roles);
+        Assert.Equal("Owner,Admin,Manager,PlatformAdmin", admin?.Roles);
         Assert.Null(admin?.AuthenticationSchemes);
         Assert.Null(typeof(LoyaltyAdminController).GetCustomAttribute<AllowAnonymousAttribute>());
         var adminOnly = typeof(LoyaltyAdminController).GetMethods().Where(x => x.GetCustomAttributes<AuthorizeAttribute>().Any()).ToArray();
-        Assert.All(adminOnly, x => Assert.Equal("Owner,Admin", x.GetCustomAttribute<AuthorizeAttribute>()!.Roles));
         Assert.Equal(9, adminOnly.Length);
+        Assert.All(adminOnly, x => Assert.Equal(
+            x.GetCustomAttribute<HttpGetAttribute>() != null ? "Owner,Admin,PlatformAdmin" : "Owner,Admin",
+            x.GetCustomAttribute<AuthorizeAttribute>()!.Roles));
 
-        // Raffles, promotions and jobs: owners and admins for the whole controller.
+        // Raffles, promotions and jobs: owners and admins change them, platform admins read.
         var operations = typeof(LoyaltyAdminOperationsController).GetCustomAttribute<AuthorizeAttribute>();
-        Assert.Equal("Owner,Admin", operations?.Roles);
+        Assert.Equal("Owner,Admin,PlatformAdmin", operations?.Roles);
         Assert.Null(typeof(LoyaltyAdminOperationsController).GetCustomAttribute<AllowAnonymousAttribute>());
+        // Platform admins read only: every action that changes data narrows the controller's roles to owners and admins.
+        var changes = typeof(LoyaltyAdminOperationsController)
+            .GetMethods(BindingFlags.Instance | BindingFlags.DeclaredOnly | BindingFlags.Public)
+            .Where(x => x.GetCustomAttribute<HttpGetAttribute>() == null).ToArray();
+        Assert.Equal(5, changes.Length);
+        Assert.All(changes, x => Assert.Equal("Owner,Admin", x.GetCustomAttribute<AuthorizeAttribute>()?.Roles));
 
         // Stores and offers are public reads, so the app can show them before sign-in.
         Assert.NotNull(typeof(LoyaltyCatalogController).GetCustomAttribute<AllowAnonymousAttribute>());

@@ -27,7 +27,7 @@ public sealed class LoyaltyCustomerAdminService(
     /// <summary>Members matching member code, phone, email or name. Callers mask phone and email (rule 9).</summary>
     public async Task<Page<AdminCustomerRow>> SearchAsync(string? q, int page, int pageSize, CancellationToken ct)
     {
-        RequireManager();
+        EnsureStaffRead();
         (page, pageSize) = LoyaltyCustomerService.ClampPage(page, pageSize);
         var rows = await uow.LoyaltyAdminRepository.SearchMembersAsync(OrgId, ToSearch(q), (page - 1) * pageSize, pageSize + 1, ct);
         return new Page<AdminCustomerRow>(rows.Take(pageSize).ToList(), page, pageSize, rows.Count > pageSize);
@@ -35,7 +35,7 @@ public sealed class LoyaltyCustomerAdminService(
 
     public async Task<AdminCustomerDetail> GetDetailAsync(Guid customerId, CancellationToken ct)
     {
-        RequireManager();
+        EnsureStaffRead();
         var member = await FindMemberAsync(customerId, ct);
         var wallet = await customers.GetWalletAsync(customerId, ct);
         return new AdminCustomerDetail(
