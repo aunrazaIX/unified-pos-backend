@@ -150,8 +150,10 @@ namespace UnifiedPOS.Infrastructure.Databases
             modelBuilder.Entity<DayClose>().HasIndex(x => new { x.LocationId, x.BusinessDate }).IsUnique();
             ConfigureDiscounts(modelBuilder);
             ConfigureOperations(modelBuilder);
+            ConfigureLoyalty(modelBuilder);
             foreach (var fk in modelBuilder.Model.GetEntityTypes().SelectMany(e => e.GetForeignKeys()))
                 fk.DeleteBehavior = DeleteBehavior.Restrict;
+            ConfigureLoyaltyCascades(modelBuilder);
             modelBuilder.Entity<CheckoutDraft>().HasMany(x => x.Lines).WithOne().HasForeignKey(x => x.CheckoutDraftId).OnDelete(DeleteBehavior.Cascade);
             modelBuilder.Entity<Cart>().HasMany(x => x.Lines).WithOne().HasForeignKey(x => x.CartId).OnDelete(DeleteBehavior.Cascade);
             modelBuilder.Entity<User>().HasMany(x => x.Locations).WithOne().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);

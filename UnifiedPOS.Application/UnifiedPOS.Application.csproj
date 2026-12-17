@@ -8,4 +8,5 @@
     <ProjectReference Include="../UnifiedPOS.Domain/UnifiedPOS.Domain.csproj" />
   </ItemGroup>
   <ItemGroup><FrameworkReference Include="Microsoft.AspNetCore.App" /></ItemGroup>
+  <ItemGroup><PackageReference Include="libphonenumber-csharp" Version="9.0.42" /></ItemGroup>
 </Project>

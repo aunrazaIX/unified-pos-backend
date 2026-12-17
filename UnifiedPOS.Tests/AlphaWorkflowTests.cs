@@ -529,6 +529,11 @@ public partial class AlphaWorkflowTests
         public IOperationRepository OperationRepository => inner.OperationRepository;
         public IOutboxRepository OutboxRepository => inner.OutboxRepository;
         public IReportRepository ReportRepository => inner.ReportRepository;
+        public ILoyaltyMemberRepository LoyaltyMemberRepository => inner.LoyaltyMemberRepository;
+        public ILoyaltyPointsRepository LoyaltyPointsRepository => inner.LoyaltyPointsRepository;
+        public ILoyaltyProgramRepository LoyaltyProgramRepository => inner.LoyaltyProgramRepository;
+        public ILoyaltySalesRepository LoyaltySalesRepository => inner.LoyaltySalesRepository;
+        public ILoyaltyAdminRepository LoyaltyAdminRepository => inner.LoyaltyAdminRepository;
         public Task SaveChangesAsync(CancellationToken ct = default) => inner.SaveChangesAsync(ct);
         public async Task<T> ExecuteAsync<T>(Func<Task<T>> action, CancellationToken ct = default)
         {

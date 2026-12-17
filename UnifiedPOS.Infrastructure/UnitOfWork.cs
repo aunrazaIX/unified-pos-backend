@@ -49,6 +49,21 @@ namespace UnifiedPOS.Infrastructure
         private IReportRepository? _reportRepository;
         public IReportRepository ReportRepository => _reportRepository ??= new ReportRepository(context);
 
+        private ILoyaltyMemberRepository? _loyaltyMemberRepository;
+        public ILoyaltyMemberRepository LoyaltyMemberRepository => _loyaltyMemberRepository ??= new LoyaltyMemberRepository(context);
+
+        private ILoyaltyPointsRepository? _loyaltyPointsRepository;
+        public ILoyaltyPointsRepository LoyaltyPointsRepository => _loyaltyPointsRepository ??= new LoyaltyPointsRepository(context);
+
+        private ILoyaltyProgramRepository? _loyaltyProgramRepository;
+        public ILoyaltyProgramRepository LoyaltyProgramRepository => _loyaltyProgramRepository ??= new LoyaltyProgramRepository(context);
+
+        private ILoyaltySalesRepository? _loyaltySalesRepository;
+        public ILoyaltySalesRepository LoyaltySalesRepository => _loyaltySalesRepository ??= new LoyaltySalesRepository(context);
+
+        private ILoyaltyAdminRepository? _loyaltyAdminRepository;
+        public ILoyaltyAdminRepository LoyaltyAdminRepository => _loyaltyAdminRepository ??= new LoyaltyAdminRepository(context);
+
         public async Task SaveChangesAsync(CancellationToken ct = default) => await context.SaveChangesAsync(ct);
         public async Task<T> ExecuteAsync<T>(Func<Task<T>> action, CancellationToken ct = default)
         {

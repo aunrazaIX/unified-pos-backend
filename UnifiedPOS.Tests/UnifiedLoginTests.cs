@@ -51,10 +51,28 @@ public class UnifiedLoginTests
     }
 
     [Fact]
-    public void LoginDoesNotRequireOrganizationIdentity()
+    public void StaffLoginDoesNotRequireOrganizationIdentity()
     {
-        Assert.Null(typeof(AuthDTO.LoginRequest).GetProperty("OrganizationId"));
+        // OrganizationId exists only for loyalty customers (isCustomer: true); a staff login never needs it.
+        Assert.Equal(typeof(Guid?), typeof(AuthDTO.LoginRequest).GetProperty("OrganizationId")!.PropertyType);
         Assert.NotNull(typeof(AuthDTO.LoginRequest).GetProperty("Password"));
+        var staff = new AuthDTO.LoginRequest { UserName = "cashier", Password = "secret-password" };
+        Assert.True(System.ComponentModel.DataAnnotations.Validator.TryValidateObject(staff,
+            new System.ComponentModel.DataAnnotations.ValidationContext(staff), [], true));
+    }
+
+    [Fact]
+    public void CustomerLoginNeedsOrganizationPhoneAndCodeInsteadOfCredentials()
+    {
+        var customer = new AuthDTO.LoginRequest { IsCustomer = true };
+        var errors = new List<System.ComponentModel.DataAnnotations.ValidationResult>();
+        Assert.False(System.ComponentModel.DataAnnotations.Validator.TryValidateObject(customer,
+            new System.ComponentModel.DataAnnotations.ValidationContext(customer), errors, true));
+        Assert.Equal(["Code", "OrganizationId", "Phone"], errors.SelectMany(x => x.MemberNames).Order().ToArray());
+
+        customer = new AuthDTO.LoginRequest { IsCustomer = true, OrganizationId = Guid.NewGuid(), Phone = "+13465550123", Code = "123456" };
+        Assert.True(System.ComponentModel.DataAnnotations.Validator.TryValidateObject(customer,
+            new System.ComponentModel.DataAnnotations.ValidationContext(customer), [], true));
     }
 
     [Fact]

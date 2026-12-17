@@ -15,6 +15,11 @@ namespace UnifiedPOS.Application.Interfaces.RepositoryInterface
         IOperationRepository OperationRepository { get; }
         IOutboxRepository OutboxRepository { get; }
         IReportRepository ReportRepository { get; }
+        ILoyaltyMemberRepository LoyaltyMemberRepository { get; }
+        ILoyaltyPointsRepository LoyaltyPointsRepository { get; }
+        ILoyaltyProgramRepository LoyaltyProgramRepository { get; }
+        ILoyaltySalesRepository LoyaltySalesRepository { get; }
+        ILoyaltyAdminRepository LoyaltyAdminRepository { get; }
         Task SaveChangesAsync(CancellationToken ct = default);
         Task<T> ExecuteAsync<T>(Func<Task<T>> action, CancellationToken ct = default);
     }

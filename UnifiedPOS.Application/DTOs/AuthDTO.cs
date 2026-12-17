@@ -5,10 +5,28 @@ namespace UnifiedPOS.Application.DTOs
 {
     public static class AuthDTO
     {
-        public class LoginRequest
+        public class LoginRequest : IValidatableObject
         {
-            [Required, StringLength(100)] public string UserName { get; set; } = "";
-            [Required, StringLength(128)] public string Password { get; set; } = "";
+            [StringLength(100)] public string UserName { get; set; } = "";
+            [StringLength(128)] public string Password { get; set; } = "";
+            /// <summary>Loyalty customer sign-in: OrganizationId, Phone and the one-time Code replace UserName and Password.</summary>
+            public bool IsCustomer { get; set; }
+            public Guid? OrganizationId { get; set; }
+            [StringLength(32)] public string? Phone { get; set; }
+            [StringLength(16)] public string? Code { get; set; }
+
+            public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+            {
+                if (IsCustomer)
+                {
+                    if (OrganizationId is null || OrganizationId == Guid.Empty) yield return new ValidationResult("OrganizationId is required.", [nameof(OrganizationId)]);
+                    if (string.IsNullOrWhiteSpace(Phone)) yield return new ValidationResult("Phone is required.", [nameof(Phone)]);
+                    if (string.IsNullOrWhiteSpace(Code)) yield return new ValidationResult("Code is required.", [nameof(Code)]);
+                    yield break;
+                }
+                if (string.IsNullOrWhiteSpace(UserName)) yield return new ValidationResult("The UserName field is required.", [nameof(UserName)]);
+                if (string.IsNullOrEmpty(Password)) yield return new ValidationResult("The Password field is required.", [nameof(Password)]);
+            }
         }
         public class PinRequest
         {

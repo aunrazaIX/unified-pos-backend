@@ -8,6 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../UnifiedPOS.Application/UnifiedPOS.Application.csproj" />
+    <ProjectReference Include="../UnifiedPOS.BackgroundServices/UnifiedPOS.BackgroundServices.csproj" />
     <ProjectReference Include="../UnifiedPOS.Infrastructure/UnifiedPOS.Infrastructure.csproj" />
   </ItemGroup>
   <ItemGroup>

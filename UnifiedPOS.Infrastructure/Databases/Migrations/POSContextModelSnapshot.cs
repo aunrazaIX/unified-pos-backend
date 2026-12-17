@@ -2755,6 +2755,808 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
                     b.ToTable("UserRegister");
                 });
 
+            modelBuilder.Entity("UnifiedPOS.Domain.Loyalty.Entities.LedgerEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("EntryType")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(32)");
+
+                    b.Property<Guid?>("LotId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Points")
+                        .HasColumnType("int");
+
+                    b.Property<Guid?>("RaffleId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<Guid?>("RefundExceptionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("TransactionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedBy");
+
+                    b.HasIndex("LotId");
+
+                    b.HasIndex("RaffleId");
+
+                    b.HasIndex("RefundExceptionId");
+
+                    b.HasIndex("TransactionId");
+
+                    b.HasIndex("CustomerId", "CreatedAt");
+
+                    b.ToTable("LoyaltyLedgerEntry", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_LoyaltyLedgerEntry_EntryType", "[EntryType] IN ('EARN', 'REDEEM', 'EXPIRE', 'ADJUST', 'REVERSAL', 'RAFFLE_PRIZE')");
+
+                            t.HasCheckConstraint("CK_LoyaltyLedgerEntry_Points", "[Points] <> 0");
+                        });
+                });
+
+            modelBuilder.Entity("UnifiedPOS.Domain.Loyalty.Entities.LoyaltyMember", b =>
+                {
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Email")
+                        .IsRequired()
+                        .HasMaxLength(254)
+                        .HasColumnType("nvarchar(254)")
+                        .UseCollation("SQL_Latin1_General_CP1_CI_AS");
+
+                    b.Property<string>("FirstName")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("LastName")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<bool>("LocationOptIn")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("MemberCode")
+                        .IsRequired()
+                        .HasMaxLength(11)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(11)");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("PhoneE164")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)");
+
+                    b.Property<DateTimeOffset>("PhoneVerifiedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<bool>("PushOptIn")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("PushToken")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(32)");
+
+                    b.HasKey("CustomerId");
+
+                    b.HasIndex("OrganizationId", "Email")
+                        .IsUnique();
+
+                    b.HasIndex("OrganizationId", "MemberCode")
+                        .IsUnique();
+
+                    b.HasIndex("OrganizationId", "PhoneE164")
+                        .IsUnique();
+
+                    b.ToTable("LoyaltyMember", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_LoyaltyMember_Status", "[Status] IN ('active', 'suspended')");
+                        });
+                });
+
+            modelBuilder.Entity("UnifiedPOS.Domain.Loyalty.Entities.LoyaltyStoreProfile", b =>
+                {
+                    b.Property<Guid>("LocationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(32)");
+
+                    b.Property<int?>("GeofenceRadiusM")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("IsPilot")
+                        .HasColumnType("bit");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("LocationId");
+
+                    b.HasIndex("OrganizationId", "Code")
+                        .IsUnique();
+
+                    b.ToTable("LoyaltyStoreProfile", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_LoyaltyStoreProfile_Radius", "[GeofenceRadiusM] IS NULL OR [GeofenceRadiusM] > 0");
+                        });
+                });
+
+            modelBuilder.Entity("UnifiedPOS.Domain.Loyalty.Entities.Notification", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Data")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTimeOffset?>("PushedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset?>("ReadAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(32)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CustomerId", "CreatedAt");
+
+                    b.ToTable("LoyaltyNotification", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_LoyaltyNotification_Data", "ISJSON([Data]) = 1");
+
+                            t.HasCheckConstraint("CK_LoyaltyNotification_Type", "[Type] IN ('points_earned', 'points_redeemed', 'expiry_reminder', 'points_expired', 'promo', 'raffle_win')");
+                        });
+                });
+
+            modelBuilder.Entity("UnifiedPOS.Domain.Loyalty.Entities.OtpChallenge", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("int");
+
+                    b.Property<string>("CodeHash")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(128)");
+
+                    b.Property<DateTimeOffset?>("ConsumedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Payload")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("PhoneE164")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)");
+
+                    b.Property<string>("Purpose")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(32)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrganizationId", "PhoneE164", "Purpose", "CreatedAt");
+
+                    b.ToTable("LoyaltyOtpChallenge", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_LoyaltyOtpChallenge_Attempts", "[Attempts] >= 0");
+
+                            t.HasCheckConstraint("CK_LoyaltyOtpChallenge_Payload", "[Payload] IS NULL OR ISJSON([Payload]) = 1");
+
+                            t.HasCheckConstraint("CK_LoyaltyOtpChallenge_Purpose", "[Purpose] IN ('register', 'login')");
+                        });
+                });
+
+            modelBuilder.Entity("UnifiedPOS.Domain.Loyalty.Entities.PointLot", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("EarnedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int>("PointsEarned")
+                        .HasColumnType("int");
+
+                    b.Property<int>("PointsRemaining")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset?>("RemindedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(32)");
+
+                    b.Property<Guid?>("SourceRef")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(32)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Status", "ExpiresAt");
+
+                    b.HasIndex("CustomerId", "Status", "ExpiresAt");
+
+                    b.ToTable("LoyaltyPointLot", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_LoyaltyPointLot_Points", "[PointsEarned] > 0 AND [PointsRemaining] >= 0 AND [PointsRemaining] <= [PointsEarned]");
+
+                            t.HasCheckConstraint("CK_LoyaltyPointLot_Source", "[Source] IN ('earn', 'adjust', 'raffle_prize', 'restore')");
+
+                            t.HasCheckConstraint("CK_LoyaltyPointLot_Status", "[Status] IN ('active', 'depleted', 'expired')");
+
+                            t.HasCheckConstraint("CK_LoyaltyPointLot_StatusPoints", "([Status] = 'active' AND [PointsRemaining] > 0) OR ([Status] <> 'active' AND [PointsRemaining] = 0)");
+                        });
+                });
+
+            modelBuilder.Entity("UnifiedPOS.Domain.Loyalty.Entities.ProgramSetting", b =>
+                {
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Key")
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Value")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.HasKey("OrganizationId", "Key");
+
+                    b.HasIndex("UpdatedBy");
+
+                    b.ToTable("LoyaltyProgramSetting", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_LoyaltyProgramSetting_Value", "ISJSON([Value], VALUE) = 1");
+                        });
+                });
+
+            modelBuilder.Entity("UnifiedPOS.Domain.Loyalty.Entities.Promotion", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("Active")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<DateTimeOffset>("EndsAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("ImageUrl")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("ModisoftPromoRef")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Priority")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset>("StartsAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrganizationId", "Active", "EndsAt");
+
+                    b.ToTable("LoyaltyPromotion", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_LoyaltyPromotion_Dates", "[EndsAt] > [StartsAt]");
+                        });
+                });
+
+            modelBuilder.Entity("UnifiedPOS.Domain.Loyalty.Entities.PromotionStore", b =>
+                {
+                    b.Property<Guid>("PromotionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("StoreId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("PromotionId", "StoreId");
+
+                    b.HasIndex("StoreId");
+
+                    b.ToTable("LoyaltyPromotionStore", (string)null);
+                });
+
+            modelBuilder.Entity("UnifiedPOS.Domain.Loyalty.Entities.Raffle", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("DrawnAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("DrawnBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Frequency")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(32)");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateOnly>("PeriodEnd")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly>("PeriodStart")
+                        .HasColumnType("date");
+
+                    b.Property<int>("PointsPerEntry")
+                        .HasColumnType("int");
+
+                    b.Property<long>("PrizeCents")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Seed")
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(32)");
+
+                    b.Property<int>("WinnersCount")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DrawnBy");
+
+                    b.HasIndex("Status");
+
+                    b.HasIndex("OrganizationId", "PeriodStart")
+                        .IsUnique();
+
+                    b.ToTable("LoyaltyRaffle", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_LoyaltyRaffle_Frequency", "[Frequency] IN ('monthly', 'quarterly')");
+
+                            t.HasCheckConstraint("CK_LoyaltyRaffle_Period", "[PeriodEnd] >= [PeriodStart]");
+
+                            t.HasCheckConstraint("CK_LoyaltyRaffle_PointsPerEntry", "[PointsPerEntry] > 0");
+
+                            t.HasCheckConstraint("CK_LoyaltyRaffle_Prize", "[PrizeCents] > 0 AND [WinnersCount] > 0");
+
+                            t.HasCheckConstraint("CK_LoyaltyRaffle_Status", "[Status] IN ('open', 'closed', 'drawn')");
+                        });
+                });
+
+            modelBuilder.Entity("UnifiedPOS.Domain.Loyalty.Entities.RaffleContribution", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("ExpiredPoints")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("LotId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("RaffleId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CustomerId");
+
+                    b.HasIndex("LotId")
+                        .IsUnique();
+
+                    b.HasIndex("RaffleId", "CustomerId");
+
+                    b.ToTable("LoyaltyRaffleContribution", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_LoyaltyRaffleContribution_ExpiredPoints", "[ExpiredPoints] > 0");
+                        });
+                });
+
+            modelBuilder.Entity("UnifiedPOS.Domain.Loyalty.Entities.RaffleWinner", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Entries")
+                        .HasColumnType("int");
+
+                    b.Property<Guid?>("LotId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Payout")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(32)");
+
+                    b.Property<long>("PrizeCents")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("RaffleId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("VoucherCode")
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CustomerId");
+
+                    b.HasIndex("LotId");
+
+                    b.HasIndex("RaffleId", "CustomerId")
+                        .IsUnique();
+
+                    b.ToTable("LoyaltyRaffleWinner", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_LoyaltyRaffleWinner_Entries", "[Entries] > 0 AND [PrizeCents] > 0");
+
+                            t.HasCheckConstraint("CK_LoyaltyRaffleWinner_Payout", "[Payout] IN ('points', 'voucher')");
+
+                            t.HasCheckConstraint("CK_LoyaltyRaffleWinner_Prize", "([Payout] = 'points' AND [LotId] IS NOT NULL) OR ([Payout] = 'voucher' AND [VoucherCode] IS NOT NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("UnifiedPOS.Domain.Loyalty.Entities.RefundException", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("DecidedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("DecidedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int?>("FinalRestorePoints")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("FinalReversePoints")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset>("LoggedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("LoggedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Note")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<long>("RefundCents")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("ShortfallPoints")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(32)");
+
+                    b.Property<int>("SuggestedRestorePoints")
+                        .HasColumnType("int");
+
+                    b.Property<int>("SuggestedReversePoints")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("TransactionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DecidedBy");
+
+                    b.HasIndex("LoggedBy");
+
+                    b.HasIndex("TransactionId");
+
+                    b.HasIndex("OrganizationId", "Status");
+
+                    b.ToTable("LoyaltyRefundException", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_LoyaltyRefundException_Points", "[SuggestedReversePoints] >= 0 AND [SuggestedRestorePoints] >= 0 AND [ShortfallPoints] >= 0 AND ([FinalReversePoints] IS NULL OR [FinalReversePoints] >= 0) AND ([FinalRestorePoints] IS NULL OR [FinalRestorePoints] >= 0)");
+
+                            t.HasCheckConstraint("CK_LoyaltyRefundException_RefundCents", "[RefundCents] > 0");
+
+                            t.HasCheckConstraint("CK_LoyaltyRefundException_Status", "[Status] IN ('logged', 'approved', 'rejected')");
+                        });
+                });
+
+            modelBuilder.Entity("UnifiedPOS.Domain.Loyalty.Entities.Transaction", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("CashierId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("CustomerId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<long>("DiscountCents")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("EligibleCents")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("GrossCents")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("NetPaidCents")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTimeOffset>("OccurredAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("PointsEarned")
+                        .HasColumnType("int");
+
+                    b.Property<int>("PointsRedeemed")
+                        .HasColumnType("int");
+
+                    b.Property<long>("PointsValueCents")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("PosRef")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(32)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(32)");
+
+                    b.Property<Guid>("StoreId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<long>("TaxCents")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTimeOffset?>("VoidedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("VoidedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CashierId");
+
+                    b.HasIndex("CustomerId");
+
+                    b.HasIndex("OrganizationId");
+
+                    b.HasIndex("VoidedBy");
+
+                    b.HasIndex("StoreId", "OccurredAt");
+
+                    b.HasIndex("StoreId", "PosRef")
+                        .IsUnique();
+
+                    b.ToTable("LoyaltyTransaction", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_LoyaltyTransaction_Amounts", "[GrossCents] >= 0 AND [DiscountCents] >= 0 AND [DiscountCents] <= [GrossCents] AND [TaxCents] >= 0 AND [PointsValueCents] >= 0 AND [NetPaidCents] >= 0 AND [EligibleCents] >= 0");
+
+                            t.HasCheckConstraint("CK_LoyaltyTransaction_MemberPoints", "[CustomerId] IS NOT NULL OR ([PointsRedeemed] = 0 AND [PointsEarned] = 0)");
+
+                            t.HasCheckConstraint("CK_LoyaltyTransaction_Points", "[PointsRedeemed] >= 0 AND [PointsEarned] >= 0");
+
+                            t.HasCheckConstraint("CK_LoyaltyTransaction_Source", "[Source] IN ('simulator', 'batch', 'realtime')");
+
+                            t.HasCheckConstraint("CK_LoyaltyTransaction_Status", "[Status] IN ('completed', 'voided')");
+                        });
+                });
+
+            modelBuilder.Entity("UnifiedPOS.Domain.Loyalty.Entities.TransactionLine", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(32)");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<long>("LineTotalCents")
+                        .HasColumnType("bigint");
+
+                    b.Property<decimal>("Qty")
+                        .HasPrecision(9, 3)
+                        .HasColumnType("decimal(9,3)");
+
+                    b.Property<string>("Sku")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(32)");
+
+                    b.Property<Guid>("TransactionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<long>("UnitPriceCents")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TransactionId");
+
+                    b.ToTable("LoyaltyTransactionLine", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_LoyaltyTransactionLine_Amounts", "[Qty] > 0 AND [UnitPriceCents] >= 0 AND [LineTotalCents] >= 0");
+                        });
+                });
+
             modelBuilder.Entity("UnifiedPOS.Domain.Entities.AlphaRefund", b =>
                 {
                     b.HasOne("UnifiedPOS.Domain.Entities.CheckoutDraft", null)
@@ -3413,6 +4215,255 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("UnifiedPOS.Domain.Loyalty.Entities.LedgerEntry", b =>
+                {
+                    b.HasOne("UnifiedPOS.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedBy")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("UnifiedPOS.Domain.Loyalty.Entities.LoyaltyMember", null)
+                        .WithMany()
+                        .HasForeignKey("CustomerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("UnifiedPOS.Domain.Loyalty.Entities.PointLot", null)
+                        .WithMany()
+                        .HasForeignKey("LotId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("UnifiedPOS.Domain.Loyalty.Entities.Raffle", null)
+                        .WithMany()
+                        .HasForeignKey("RaffleId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("UnifiedPOS.Domain.Loyalty.Entities.RefundException", null)
+                        .WithMany()
+                        .HasForeignKey("RefundExceptionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("UnifiedPOS.Domain.Loyalty.Entities.Transaction", null)
+                        .WithMany()
+                        .HasForeignKey("TransactionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("UnifiedPOS.Domain.Loyalty.Entities.LoyaltyMember", b =>
+                {
+                    b.HasOne("UnifiedPOS.Domain.Entities.Customer", null)
+                        .WithOne()
+                        .HasForeignKey("UnifiedPOS.Domain.Loyalty.Entities.LoyaltyMember", "CustomerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("UnifiedPOS.Domain.Entities.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("UnifiedPOS.Domain.Loyalty.Entities.LoyaltyStoreProfile", b =>
+                {
+                    b.HasOne("UnifiedPOS.Domain.Entities.Location", null)
+                        .WithOne()
+                        .HasForeignKey("UnifiedPOS.Domain.Loyalty.Entities.LoyaltyStoreProfile", "LocationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("UnifiedPOS.Domain.Entities.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("UnifiedPOS.Domain.Loyalty.Entities.Notification", b =>
+                {
+                    b.HasOne("UnifiedPOS.Domain.Loyalty.Entities.LoyaltyMember", null)
+                        .WithMany()
+                        .HasForeignKey("CustomerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("UnifiedPOS.Domain.Loyalty.Entities.OtpChallenge", b =>
+                {
+                    b.HasOne("UnifiedPOS.Domain.Entities.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("UnifiedPOS.Domain.Loyalty.Entities.PointLot", b =>
+                {
+                    b.HasOne("UnifiedPOS.Domain.Loyalty.Entities.LoyaltyMember", null)
+                        .WithMany()
+                        .HasForeignKey("CustomerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("UnifiedPOS.Domain.Loyalty.Entities.ProgramSetting", b =>
+                {
+                    b.HasOne("UnifiedPOS.Domain.Entities.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("UnifiedPOS.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UpdatedBy")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("UnifiedPOS.Domain.Loyalty.Entities.Promotion", b =>
+                {
+                    b.HasOne("UnifiedPOS.Domain.Entities.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("UnifiedPOS.Domain.Loyalty.Entities.PromotionStore", b =>
+                {
+                    b.HasOne("UnifiedPOS.Domain.Loyalty.Entities.Promotion", null)
+                        .WithMany("Stores")
+                        .HasForeignKey("PromotionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("UnifiedPOS.Domain.Entities.Location", null)
+                        .WithMany()
+                        .HasForeignKey("StoreId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("UnifiedPOS.Domain.Loyalty.Entities.Raffle", b =>
+                {
+                    b.HasOne("UnifiedPOS.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("DrawnBy")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("UnifiedPOS.Domain.Entities.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("UnifiedPOS.Domain.Loyalty.Entities.RaffleContribution", b =>
+                {
+                    b.HasOne("UnifiedPOS.Domain.Loyalty.Entities.LoyaltyMember", null)
+                        .WithMany()
+                        .HasForeignKey("CustomerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("UnifiedPOS.Domain.Loyalty.Entities.PointLot", null)
+                        .WithMany()
+                        .HasForeignKey("LotId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("UnifiedPOS.Domain.Loyalty.Entities.Raffle", null)
+                        .WithMany()
+                        .HasForeignKey("RaffleId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("UnifiedPOS.Domain.Loyalty.Entities.RaffleWinner", b =>
+                {
+                    b.HasOne("UnifiedPOS.Domain.Loyalty.Entities.LoyaltyMember", null)
+                        .WithMany()
+                        .HasForeignKey("CustomerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("UnifiedPOS.Domain.Loyalty.Entities.PointLot", null)
+                        .WithMany()
+                        .HasForeignKey("LotId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("UnifiedPOS.Domain.Loyalty.Entities.Raffle", null)
+                        .WithMany()
+                        .HasForeignKey("RaffleId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("UnifiedPOS.Domain.Loyalty.Entities.RefundException", b =>
+                {
+                    b.HasOne("UnifiedPOS.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("DecidedBy")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("UnifiedPOS.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("LoggedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("UnifiedPOS.Domain.Entities.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("UnifiedPOS.Domain.Loyalty.Entities.Transaction", null)
+                        .WithMany()
+                        .HasForeignKey("TransactionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("UnifiedPOS.Domain.Loyalty.Entities.Transaction", b =>
+                {
+                    b.HasOne("UnifiedPOS.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("CashierId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("UnifiedPOS.Domain.Loyalty.Entities.LoyaltyMember", null)
+                        .WithMany()
+                        .HasForeignKey("CustomerId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("UnifiedPOS.Domain.Entities.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("UnifiedPOS.Domain.Entities.Location", null)
+                        .WithMany()
+                        .HasForeignKey("StoreId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("UnifiedPOS.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("VoidedBy")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("UnifiedPOS.Domain.Loyalty.Entities.TransactionLine", b =>
+                {
+                    b.HasOne("UnifiedPOS.Domain.Loyalty.Entities.Transaction", null)
+                        .WithMany("Lines")
+                        .HasForeignKey("TransactionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("UnifiedPOS.Domain.Entities.AlphaRefund", b =>
                 {
                     b.Navigation("Lines");
@@ -3459,6 +4510,16 @@ namespace UnifiedPOS.Infrastructure.Databases.Migrations
                     b.Navigation("Locations");
 
                     b.Navigation("Registers");
+                });
+
+            modelBuilder.Entity("UnifiedPOS.Domain.Loyalty.Entities.Promotion", b =>
+                {
+                    b.Navigation("Stores");
+                });
+
+            modelBuilder.Entity("UnifiedPOS.Domain.Loyalty.Entities.Transaction", b =>
+                {
+                    b.Navigation("Lines");
                 });
 #pragma warning restore 612, 618
         }

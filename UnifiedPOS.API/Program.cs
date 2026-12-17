@@ -7,6 +7,8 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.IdentityModel.Tokens;
 using UnifiedPOS.API.Infrastructure;
+using UnifiedPOS.API.Loyalty;
+using UnifiedPOS.BackgroundServices.Services;
 using UnifiedPOS.Application;
 using UnifiedPOS.Application.Common;
 using UnifiedPOS.Application.Interfaces.HelperInterface;
@@ -22,10 +24,15 @@ builder.Services.AddExceptionHandler<ApiExceptionHandler>();
 builder.Services.AddProblemDetails();
 builder.Services.AddControllers(options => options.Filters.Add(new ProducesAttribute("application/json")))
     .ConfigureApiBehaviorOptions(options => options.InvalidModelStateResponseFactory = context =>
-        new BadRequestObjectResult(new ValidationProblemDetails(context.ModelState)
-        {
-            Title = "Request validation failed.", Status = StatusCodes.Status400BadRequest
-        }));
+        LoyaltyApiAttribute.AppliesTo(context.HttpContext)
+            ? LoyaltyApiAttribute.FromModelState(context)
+            : new BadRequestObjectResult(new ValidationProblemDetails(context.ModelState)
+            {
+                Title = "Request validation failed.", Status = StatusCodes.Status400BadRequest
+            }));
+builder.Services.AddLoyaltyJson();
+builder.Services.AddLoyaltyProviders(builder.Configuration, builder.Environment.IsProduction());
+builder.Services.AddLoyaltyJobs(builder.Configuration);
 
 builder.Services.AddOptions<JwtSettings>().Bind(builder.Configuration.GetSection("Jwt")).ValidateDataAnnotations().ValidateOnStart();
 builder.Services.AddOptions<PosSettings>().Bind(builder.Configuration.GetSection("Pos")).ValidateDataAnnotations().ValidateOnStart();
@@ -40,7 +47,9 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
         IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwt.Key)),
         NameClaimType = JwtClaims.UserId, RoleClaimType = JwtClaims.Role, ClockSkew = TimeSpan.FromSeconds(30)
     };
-});
+}).AddLoyaltyCustomerAuth(jwt);
+builder.Services.AddScoped<LoyaltyCustomerTokens>();
+builder.Services.AddScoped<LoyaltyCustomerLogin>();
 builder.Services.AddAuthorization();
 builder.Services.AddCors(options => options.AddPolicy("Frontend", policy =>
 {

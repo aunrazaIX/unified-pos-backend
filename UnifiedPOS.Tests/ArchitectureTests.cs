@@ -21,7 +21,7 @@ namespace UnifiedPOS.Tests
                     (typeof(ServiceBase).IsAssignableFrom(type) || type == typeof(AuthService)))
                 .ToArray();
 
-            Assert.Equal(11, services.Length);
+            Assert.Equal(17, services.Length);
             foreach (var implementation in services)
             {
                 var contract = Assert.Single(implementation.GetInterfaces(), type => type.Name == "I" + implementation.Name);
@@ -40,9 +40,9 @@ namespace UnifiedPOS.Tests
             var properties = typeof(IUnitOfWork).GetProperties().Where(x => x.Name.EndsWith("Repository", StringComparison.Ordinal)).ToArray();
             Assert.IsType<UnifiedPOS.Infrastructure.Storage.DatabaseStoreImageStorage>(unitOfWork.StoreImageStorage);
             Assert.Same(unitOfWork.StoreImageStorage, unitOfWork.StoreImageStorage);
-            Assert.Equal(13, typeof(IUnitOfWork).GetProperties().Length);
+            Assert.Equal(18, typeof(IUnitOfWork).GetProperties().Length);
 
-            Assert.Equal(12, properties.Length);
+            Assert.Equal(17, properties.Length);
             foreach (var property in properties)
             {
                 Assert.True(property.PropertyType.IsInterface);

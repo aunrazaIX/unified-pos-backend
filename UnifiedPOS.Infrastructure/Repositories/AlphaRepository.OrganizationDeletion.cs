@@ -1,5 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using UnifiedPOS.Domain.Entities;
+using UnifiedPOS.Domain.Loyalty.Entities;
+using LoyaltyTransaction = UnifiedPOS.Domain.Loyalty.Entities.Transaction;
 
 namespace UnifiedPOS.Infrastructure.Repositories;
 
@@ -20,6 +22,7 @@ public sealed partial class AlphaRepository
         var refunds = context.Set<Refund>().Where(x => sales.Contains(x.SaleId)).Select(x => x.Id);
         var imageIds = await context.Set<StoreLocationImage>().Where(x => stores.Contains(x.StoreId)).Select(x => x.Id).ToArrayAsync(ct);
 
+        await DeleteLoyaltyAsync(organizationId, ct);
         await context.Set<DiscountReference>().Where(x => x.OrganizationId == organizationId).ExecuteDeleteAsync(ct);
         await context.Set<DiscountConfigurationVersion>().Where(x => x.OrganizationId == organizationId).ExecuteDeleteAsync(ct);
         await context.Set<DiscountExclusionPolicyVersion>().Where(x => x.OrganizationId == organizationId).ExecuteDeleteAsync(ct);
@@ -74,5 +77,28 @@ public sealed partial class AlphaRepository
         await context.Set<AuditEvent>().Where(x => x.OrganizationId == organizationId).ExecuteDeleteAsync(ct);
         await context.Set<Operation>().Where(x => x.OrganizationId == organizationId).ExecuteDeleteAsync(ct);
         await context.Set<OutboxMessage>().Where(x => x.OrganizationId == organizationId).ExecuteDeleteAsync(ct);
+    }
+    // Loyalty rows reference customers, locations and users restrictively, so they go first, children before parents.
+    private async Task DeleteLoyaltyAsync(Guid organizationId, CancellationToken ct)
+    {
+        var members = context.Set<LoyaltyMember>().Where(x => x.OrganizationId == organizationId).Select(x => x.CustomerId);
+        var sales = context.Set<LoyaltyTransaction>().Where(x => x.OrganizationId == organizationId).Select(x => x.Id);
+        var raffles = context.Set<Raffle>().Where(x => x.OrganizationId == organizationId).Select(x => x.Id);
+        var promotions = context.Set<Promotion>().Where(x => x.OrganizationId == organizationId).Select(x => x.Id);
+        await context.Set<LedgerEntry>().Where(x => members.Contains(x.CustomerId)).ExecuteDeleteAsync(ct);
+        await context.Set<RaffleWinner>().Where(x => raffles.Contains(x.RaffleId)).ExecuteDeleteAsync(ct);
+        await context.Set<RaffleContribution>().Where(x => raffles.Contains(x.RaffleId)).ExecuteDeleteAsync(ct);
+        await context.Set<RefundException>().Where(x => x.OrganizationId == organizationId).ExecuteDeleteAsync(ct);
+        await context.Set<TransactionLine>().Where(x => sales.Contains(x.TransactionId)).ExecuteDeleteAsync(ct);
+        await context.Set<LoyaltyTransaction>().Where(x => x.OrganizationId == organizationId).ExecuteDeleteAsync(ct);
+        await context.Set<Notification>().Where(x => members.Contains(x.CustomerId)).ExecuteDeleteAsync(ct);
+        await context.Set<PointLot>().Where(x => members.Contains(x.CustomerId)).ExecuteDeleteAsync(ct);
+        await context.Set<Raffle>().Where(x => x.OrganizationId == organizationId).ExecuteDeleteAsync(ct);
+        await context.Set<PromotionStore>().Where(x => promotions.Contains(x.PromotionId)).ExecuteDeleteAsync(ct);
+        await context.Set<Promotion>().Where(x => x.OrganizationId == organizationId).ExecuteDeleteAsync(ct);
+        await context.Set<LoyaltyMember>().Where(x => x.OrganizationId == organizationId).ExecuteDeleteAsync(ct);
+        await context.Set<LoyaltyStoreProfile>().Where(x => x.OrganizationId == organizationId).ExecuteDeleteAsync(ct);
+        await context.Set<ProgramSetting>().Where(x => x.OrganizationId == organizationId).ExecuteDeleteAsync(ct);
+        await context.Set<OtpChallenge>().Where(x => x.OrganizationId == organizationId).ExecuteDeleteAsync(ct);
     }
 }
